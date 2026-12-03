@@ -89,6 +89,9 @@ if os.path.exists(r"D:\\zhonghuizhigu\\server\\boot.py") and not os.environ.get(
     pass  # 开发机已有服务则跳过 (避免端口冲突)
 PY = BK / "python" / "python.exe"
 ENV = dict(os.environ)
+# 清代理: Windows侧系统代理(7890等)会污染 edge-tts websocket, 当年WSL版就踩过
+for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"):
+    ENV.pop(k, None)
 ENV.update({
     "ZHG_FFMPEG_DIR": str(BK / "ffmpeg"),
     "ZHG_FFMPEG": str(BK / "ffmpeg" / "ffmpeg.exe"),

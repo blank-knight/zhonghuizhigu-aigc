@@ -58,12 +58,24 @@ def split_sentences(text: str, max_len: int = 13) -> list[str]:
     return final
 
 
-async def synth_one(text: str, voice: str, rate: str, pitch: str, path: Path) -> None:
-    comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
-    with open(path, "wb") as f:
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk.get("data") or b"")
+async def synth_one(text: str, voice: str, rate: str, pitch: str, path: Path, tries: int = 3) -> None:
+    """单句合成, 带重试: edge-tts 服务端偶发 NoAudioReceived(连续快速开连时),
+    2026-12-03恢复版补上(原项目遗留TODO'演示日网络抖动保险')。"""
+    for attempt in range(tries):
+        try:
+            comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
+            with open(path, "wb") as f:
+                async for chunk in comm.stream():
+                    if chunk["type"] == "audio":
+                        f.write(chunk.get("data") or b"")
+            size = path.stat().st_size if path.exists() else 0
+            if size < 1024:
+                raise RuntimeError(f"audio too small: {size}B")
+            return
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            await asyncio.sleep(1.5 * (attempt + 1))
 
 
 def ffprobe_duration(path: Path) -> float:
