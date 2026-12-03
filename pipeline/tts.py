@@ -55,7 +55,14 @@ def split_sentences(text: str, max_len: int = 13) -> list[str]:
             s = s[max_len:]
         if s.strip():
             final.append(s.strip())
-    return final
+    # 纯标点残尾并入前句: 纯标点句 edge-tts 无法发声(NoAudioReceived), 2026-12-03修复
+    merged: list[str] = []
+    for s in final:
+        if merged and not re.search(r"[\w\u4e00-\u9fff]", s):
+            merged[-1] += s
+        elif re.search(r"[\w\u4e00-\u9fff]", s):
+            merged.append(s)
+    return merged
 
 
 async def synth_one(text: str, voice: str, rate: str, pitch: str, path: Path, tries: int = 3) -> None:
