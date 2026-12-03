@@ -1,0 +1,35 @@
+{
+  "name": "zhg-aigc",
+  "productName": "中汇智谷AIGC",
+  "version": "0.1.1",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "40.10.2",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.zhonghuizhigu.aigc",
+    "productName": "中汇智谷AIGC",
+    "directories": { "output": "release" },
+    "files": ["main.js", "icon.png"],
+    "extraResources": [
+      { "from": "backend", "to": "backend" },
+      { "from": "../ui/dist", "to": "ui" }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "icon": "icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "allowToChangeInstallationDirectory": false,
+      "artifactName": "中汇智谷AIGC-Setup-${version}.exe"
+    }
+  }
+}
