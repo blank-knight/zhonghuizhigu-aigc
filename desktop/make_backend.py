@@ -71,7 +71,9 @@ shutil.copytree(ROOT / "pipeline", BK / "pipeline",
 shutil.copy2(ROOT / "server" / "server.py", BK / "server" / "server.py")
 steps.append(("code", 0))
 
-# 4. 默认底板
+# 4. 默认底板 (server.py 按 ROOT/demo/silent_video.mp4 寻址; 兼容旧位置双放)
+(BK / "demo").mkdir(exist_ok=True)
+shutil.copy2(ROOT / "demo" / "silent_video.mp4", BK / "demo" / "silent_video.mp4")
 shutil.copy2(ROOT / "demo" / "silent_video.mp4", BK / "silent_video.mp4")
 steps.append(("base video", 0))
 
