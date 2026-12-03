@@ -102,6 +102,7 @@ ENV.update({
     "ZHG_PIPE": str(BK / "pipeline"),
     "ZHG_WINPIPE": str(BK / "pipeline" / "win_douyin.py"),
     "ZHG_ROOT": str(BK),
+    "ZHG_UI": str(BK.parent / "ui"),  # UI打进resources/ui(与backend平级); 不设则server找backend/ui/dist必404(2026-12-03装机实锤)
 })
 p = subprocess.Popen(
     [str(PY), "-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", PORT,
