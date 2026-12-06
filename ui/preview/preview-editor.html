@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>声浪 · 剪辑台（编辑页设计稿）</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#08090a; --bg-deep:#0f1011; --panel:#0f1011; --panel-2:rgba(255,255,255,.05);
+  --surface:rgba(255,255,255,.03);
+  --border:rgba(255,255,255,.08); --border-soft:rgba(255,255,255,.05);
+  --text:#f7f8f8; --text2:#d0d6e0; --muted:#949ba5; --faint:#8a8f98; --placeholder:#8a8f98;
+  --accent:#4cb3ff; --accent-dim:rgba(76,179,255,.14);
+  --ok:#27a644; --bad:#eb5757; --coral:#ff9e7a;
+  --sans:'Inter','Microsoft YaHei',system-ui,sans-serif;
+  --mono:'JetBrains Mono','Microsoft YaHei',ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#08090a}
+html,body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.55}
+button{font-family:inherit}
+::selection{background:rgba(76,179,255,.28)}
+
+/* ===== 顶栏 ===== */
+.top{display:flex;align-items:center;gap:14px;padding:11px 20px;border-bottom:1px solid var(--border-soft);
+  background:var(--bg-deep);position:sticky;top:0;z-index:20}
+.brand{display:flex;align-items:center;gap:10px}
+.brand .wave{display:flex;align-items:flex-end;gap:2.5px;height:16px}
+.brand .wave i{width:3px;background:var(--accent);border-radius:2px;animation:wv 1.2s ease-in-out infinite}
+.brand .wave i:nth-child(1){height:6px}.brand .wave i:nth-child(2){height:12px;animation-delay:.15s}
+.brand .wave i:nth-child(3){height:9px;animation-delay:.3s}.brand .wave i:nth-child(4){height:14px;animation-delay:.45s}
+.brand .wave i:nth-child(5){height:7px;animation-delay:.6s}
+@keyframes wv{50%{transform:scaleY(.4)}}
+.brand b{font-size:17px;font-weight:600}
+.proj{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted)}
+.proj .pname{color:var(--text2);font-weight:500}
+.proj .dirty{display:none;font-size:12px;color:var(--coral);font-family:var(--mono)}
+.top .spacer{flex:1}
+.top .kstat{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.top .kstat b{color:var(--accent);font-weight:500}
+.backbtn{background:transparent;border:1px solid var(--border);border-radius:7px;color:var(--muted);
+  padding:7px 14px;font-size:13px;cursor:pointer;transition:.15s}
+.backbtn:hover{color:var(--text);border-color:var(--accent)}
+
+/* ===== 三栏布局 ===== */
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr) 260px;gap:0;height:calc(100vh - 45px);overflow:hidden}
+@media(max-width:1240px){.layout{grid-template-columns:200px minmax(0,1fr)}.col-r{display:none}}
+
+/* ===== 左:素材面板 ===== */
+.col-l{border-right:1px solid var(--border-soft);background:var(--bg-deep);display:flex;flex-direction:column;overflow-y:auto}
+.panel-h{padding:12px 16px 8px;font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--faint)}
+.seg-tabs{display:flex;gap:4px;padding:0 12px 10px;flex-wrap:wrap}
+.seg-tab{font-size:12.5px;color:var(--muted);background:transparent;border:1px solid var(--border-soft);
+  border-radius:6px;padding:5px 11px;cursor:pointer}
+.seg-tab.on{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+.asset-item{display:flex;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;border-left:2px solid transparent}
+.asset-item:hover{background:var(--surface);border-left-color:var(--accent)}
+.asset-item .thumb{width:52px;height:32px;background:#16181b;border:1px solid var(--border-soft);border-radius:5px;
+  display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;color:var(--faint);flex:none}
+.asset-item .nm{font-size:13px;color:var(--text2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-item .meta{font-family:var(--mono);font-size:11px;color:var(--faint);margin-top:1px}
+.dropzone{margin:10px 12px 14px;padding:18px 10px;border:1px dashed var(--border);border-radius:9px;
+  text-align:center;color:var(--faint);font-size:12.5px;cursor:pointer;transition:.15s}
+.dropzone:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ===== 中:预览+时间线 ===== */
+.col-c{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.preview-zone{padding:14px 18px 10px;display:flex;flex-direction:column;gap:8px}
+.pv-top{display:flex;align-items:center;gap:10px}
+.pv-title{font-size:15px;font-weight:600}
+.pv-tc{font-family:var(--mono);font-size:13px;color:var(--accent);margin-left:auto}
+.pv-frame{position:relative;background:#000;border:1px solid var(--border);border-radius:11px;overflow:hidden;max-height:330px}
+.pv-frame video{display:block;width:100%;max-height:330px;background:#000}
+.pv-sub{position:absolute;left:0;right:0;bottom:12px;text-align:center;pointer-events:none}
+.pv-sub span{display:inline-block;background:rgba(8,9,10,.82);color:#fff;font-size:16px;font-weight:500;
+  padding:3px 15px;border-radius:6px}
+.pv-ctrl{display:flex;align-items:center;gap:8px;padding:2px 2px 0}
+.pv-ctrl .btn{width:34px;height:34px;border-radius:8px;background:var(--surface);border:1px solid var(--border);
+  color:var(--text2);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center}
+.pv-ctrl .btn.play{background:var(--accent);color:var(--bg);border-color:var(--accent);width:44px}
+.pv-ctrl .scrub{flex:1;height:6px;background:var(--bg-deep);border-radius:3px;position:relative;cursor:pointer}
+.pv-ctrl .scrub .fill{position:absolute;inset:0;width:34%;background:var(--accent);border-radius:3px}
+.pv-ctrl .scrub .knob{position:absolute;top:50%;left:34%;width:13px;height:13px;background:var(--text);
+  border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 3px rgba(76,179,255,.25)}
+
+/* ===== 时间线 ===== */
+.tl-zone{flex:1;display:flex;flex-direction:column;overflow:hidden;padding:4px 18px 12px}
+.tl-tools{display:flex;align-items:center;gap:8px;padding:6px 0 8px}
+.tl-tools .lbl{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--faint)}
+.tl-tools .t{font-family:var(--mono);font-size:12px;color:var(--muted);margin-left:auto}
+.tl-tools .zoom{display:flex;gap:2px}
+.tl-tools .zoom button{width:26px;height:26px;border-radius:6px;background:var(--surface);
+  border:1px solid var(--border-soft);color:var(--muted);cursor:pointer;font-family:var(--mono);font-size:13px}
+.tl-body{flex:1;overflow-y:auto;border:1px solid var(--border-soft);border-radius:10px;background:var(--bg-deep)}
+.ruler-row{position:relative;height:24px;border-bottom:1px solid var(--border-soft);position:sticky;top:0;
+  background:var(--bg-deep);z-index:2}
+.ruler-row .tick{position:absolute;top:0;width:1px;height:7px;background:var(--border)}
+.ruler-row .tlab{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--mono);
+  font-size:11px;color:var(--muted)}
+.playhead-col{position:absolute;top:0;bottom:0;left:34%;width:2px;background:var(--coral);z-index:5;pointer-events:none}
+.playhead-col::before{content:'';position:absolute;top:0;left:-4px;border:5px solid transparent;border-top-color:var(--coral)}
+
+.track{display:grid;grid-template-columns:78px 1fr;height:58px;border-bottom:1px solid var(--border-soft)}
+.track .tlabel{border-right:1px solid var(--border-soft);display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;
+  background:var(--bg-deep);position:sticky;left:0;z-index:6}
+.track .tcontent{position:relative}
+
+.clip{position:absolute;top:6px;bottom:6px;border-radius:6px;border:1px solid var(--border);
+  background:var(--panel-2);cursor:grab;overflow:hidden;transition:border-color .15s,background .15s}
+.clip:hover{border-color:var(--accent)}
+.clip.sel{border-color:var(--accent);background:var(--accent-dim);box-shadow:0 0 0 2px rgba(76,179,255,.25);z-index:2}
+.clip .ctxt{position:absolute;left:7px;right:7px;top:50%;transform:translateY(-72%);
+  font-size:12px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clip .cdur{position:absolute;right:5px;bottom:2px;font-family:var(--mono);font-size:11px;color:var(--muted);opacity:.9}
+/* 字幕轨片段: teal 色系区分 */
+.clip.sub{background:rgba(76,179,255,.10);border-color:rgba(76,179,255,.28)}
+.clip.sub:hover{border-color:var(--accent)}
+.clip.sub.sel{background:rgba(76,179,255,.2)}
+/* 模板层片段: 琥珀系 */
+.clip.tpl{background:rgba(255,158,94,.10);border-color:rgba(255,158,94,.3)}
+.clip.tpl:hover{border-color:var(--coral)}
+/* 音频轨: 波形条样式 */
+.clip.audio{background:transparent;border:0;cursor:default}
+.clip.audio .bar{position:absolute;background:rgba(76,179,255,.4);border-radius:1px}
+/* 修剪把手 */
+.clip .handle-l,.clip .handle-r{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize;opacity:0;transition:.15s}
+.clip .handle-l{left:0;border-radius:6px 0 0 6px;background:linear-gradient(90deg,rgba(76,179,255,.5),transparent)}
+.clip .handle-r{right:0;border-radius:0 6px 6px 0;background:linear-gradient(-90deg,rgba(76,179,255,.5),transparent)}
+.clip.sel:hover .handle-l,.clip.sel:hover .handle-r{opacity:1}
+/* 新轨道提示 */
+.newtrack{height:34px;display:flex;align-items:center;justify-content:center;color:var(--faint);
+  font-size:12px;border-bottom:1px dashed var(--border-soft);grid-column:1/-1}
+
+/* ===== 右:属性面板 ===== */
+.col-r{border-left:1px solid var(--border-soft);background:var(--bg-deep);display:flex;flex-direction:column;overflow-y:auto}
+.prop{padding:12px 16px;border-bottom:1px solid var(--border-soft)}
+.prop .ph{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--faint);margin-bottom:10px}
+.prop .row{display:flex;align-items:center;justify-content:space-between;padding:6px 0}
+.prop .row .k{font-size:13px;color:var(--muted)}
+.prop .row .v{font-family:var(--mono);font-size:12.5px;color:var(--text2)}
+.prop .row .v.acc{color:var(--accent)}
+.prop input[type=range]{width:100%;accent-color:var(--accent)}
+.prop .slider-row{padding:8px 0 2px}
+.prop .slider-row .sk{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.prop .slider-row .sv{font-family:var(--mono);font-size:12.5px;color:var(--accent)}
+.prop textarea{width:100%;background:var(--bg);color:var(--text2);border:1px solid var(--border);border-radius:6px;
+  padding:8px 10px;font-family:var(--sans);font-size:13px;line-height:1.5;resize:vertical;min-height:56px;outline:none}
+.prop textarea:focus{border-color:var(--accent)}
+
+/* ===== AI 副驾(编辑页常驻右下) ===== */
+.copilot{position:fixed;right:18px;bottom:18px;width:390px;max-width:calc(100vw - 36px);
+  background:var(--panel);border:1px solid var(--accent);border-radius:13px;z-index:30;
+  box-shadow:0 0 0 3px rgba(76,179,255,.12),0 18px 50px rgba(0,0,0,.5);overflow:hidden}
+.cp-h{display:flex;align-items:center;gap:10px;padding:11px 15px;border-bottom:1px solid var(--border-soft)}
+.cp-h .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
+.cp-h .t{font-size:13.5px;font-weight:600}
+.cp-h .sub{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto}
+.cp-h .fold{background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 4px}
+.cp-body{padding:12px 15px;display:flex;flex-direction:column;gap:9px;max-height:280px;overflow-y:auto}
+.cp-user{align-self:flex-end;max-width:80%;background:var(--accent-dim);border:1px solid rgba(76,179,255,.35);
+  color:var(--text);border-radius:12px 4px 12px 12px;padding:8px 12px;font-size:13px}
+.cp-ai{align-self:flex-start;max-width:92%;background:var(--surface);border:1px solid var(--border);
+  border-radius:4px 12px 12px 12px;padding:9px 12px;font-size:13px;color:var(--text2)}
+.cp-ai b{color:var(--accent);font-weight:600}
+.cp-diff{border-top:1px solid var(--border-soft);border-bottom:1px solid var(--border-soft);
+  padding:9px 2px;font-family:var(--mono);font-size:11.5px;line-height:1.7}
+.cp-diff .del{color:var(--bad);text-decoration:line-through;opacity:.85}
+.cp-diff .add{color:var(--ok)}
+.cp-diff .dim{color:var(--faint)}
+.cp-acts{display:flex;gap:8px;align-items:center}
+.cp-btn{background:var(--accent);color:var(--bg);border:0;border-radius:7px;padding:7px 16px;
+  font-size:12.5px;font-weight:600;cursor:pointer}
+.cp-btn:hover{filter:brightness(1.1)}
+.cp-btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--border)}
+.cp-hint{font-family:var(--mono);font-size:11.5px;color:var(--faint);margin-left:auto}
+.cp-input{display:flex;gap:8px;padding:11px 15px;border-top:1px solid var(--border-soft)}
+.cp-input input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  color:var(--text);padding:9px 12px;font-family:inherit;font-size:13px;outline:none}
+.cp-input input:focus{border-color:var(--accent)}
+.cp-input input::placeholder{color:var(--muted)}
+.cp-input .send{width:36px;height:36px;border-radius:8px;background:var(--accent);border:0;color:var(--bg);
+  cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+    <b>声浪</b>
+  </div>
+  <div class="proj">
+    <span>工程</span>
+    <span class="pname">t1 · 产品介绍</span>
+    <span class="dirty" id="dirtyFlag">· 有未应用的时间线修改</span>
+  </div>
+  <span class="spacer"></span>
+  <span class="kstat">16 句 · <b>44.6s</b> · 1080P · 30fps</span>
+  <button class="backbtn">← 返回工作台</button>
+</header>
+
+<div class="layout">
+  <!-- 左:素材 -->
+  <aside class="col-l">
+    <div class="panel-h">素材</div>
+    <div class="seg-tabs">
+      <button class="seg-tab on">视频</button><button class="seg-tab">音频</button>
+      <button class="seg-tab">图片</button><button class="seg-tab">字幕</button>
+    </div>
+    <div class="asset-item">
+      <span class="thumb">MP4</span>
+      <div><div class="nm">底板视频.mp4</div><div class="meta">262.3s · 主画面</div></div>
+    </div>
+    <div class="asset-item">
+      <span class="thumb">MP3</span>
+      <div><div class="nm">voice.mp3</div><div class="meta">44.6s · 配音</div></div>
+    </div>
+    <div class="asset-item">
+      <span class="thumb">SRT</span>
+      <div><div class="nm">voice.srt</div><div class="meta">16 句 · 字幕</div></div>
+    </div>
+    <div class="dropzone">拖入素材，会自动新建轨道</div>
+  </aside>
+
+  <!-- 中:预览+时间线 -->
+  <main class="col-c">
+    <div class="preview-zone">
+      <div class="pv-top">
+        <span class="pv-title">预览</span>
+        <span class="pv-tc" id="tc">00:15.4 / 00:44.6</span>
+      </div>
+      <div class="pv-frame">
+        <video id="pv" src="http://127.0.0.1:8900/api/media/20261205_112235_58025f/final.mp4" controls preload="metadata"></video>
+        <div class="pv-sub"><span id="subTxt">各位朋友大家好。</span></div>
+      </div>
+      <div class="pv-ctrl">
+        <button class="btn play" id="playBtn">▶</button>
+        <button class="btn" title="上一句">|◀</button>
+        <button class="btn" title="下一句">▶|</button>
+        <div class="scrub"><div class="fill"></div><div class="knob"></div></div>
+      </div>
+    </div>
+
+    <div class="tl-zone">
+      <div class="tl-tools">
+        <span class="lbl">时间线</span>
+        <span class="t">字幕轨 16 · 模板层 3 · 素材 63</span>
+        <div class="zoom"><button>−</button><button>+</button></div>
+      </div>
+      <div class="tl-body" id="tlBody">
+        <div class="ruler-row" id="ruler"></div>
+        <div class="track" id="trSub">
+          <span class="tlabel">T 字幕</span>
+          <div class="tcontent"></div>
+        </div>
+        <div class="track">
+          <span class="tlabel">模板层</span>
+          <div class="tcontent">
+          <div class="clip tpl" style="left:0%;width:33%"><span class="ctxt">开场钩子</span><span class="cdur">14.8s</span></div>
+          <div class="clip tpl" style="left:33%;width:42%"><span class="ctxt">产品讲解</span><span class="cdur">18.8s</span></div>
+          <div class="clip tpl" style="left:75%;width:25%"><span class="ctxt">收尾 CTA</span><span class="cdur">11.0s</span></div>
+          </div>
+        </div>
+        <div class="track">
+          <span class="tlabel">画面</span>
+          <div class="tcontent">
+          <div class="clip" style="left:0%;width:100%"><span class="ctxt">底板视频.mp4</span><span class="cdur">262.3s</span></div>
+          </div>
+        </div>
+        <div class="track" id="trAudio">
+          <span class="tlabel">音频</span>
+          <div class="tcontent"></div>
+        </div>
+        <div class="newtrack">+ 拖素材到这片空白，会新建一条轨道</div>
+        <div class="playhead-col" id="playhead"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 右:属性 -->
+  <aside class="col-r">
+    <div class="prop">
+      <div class="ph">片段属性</div>
+      <div class="row"><span class="k">类型</span><span class="v acc">字幕 · 句 1</span></div>
+      <div class="row"><span class="k">开始</span><span class="v">00:00.000</span></div>
+      <div class="row"><span class="k">时长</span><span class="v">2.16s</span></div>
+      <div class="row"><span class="k">字幕样式</span><span class="v">默认白字黑边</span></div>
+      <div style="margin-top:8px">
+        <div class="slider-row">
+          <div class="sk"><span>不透明度</span><span class="sv">100%</span></div>
+          <input type="range" min="0" max="100" value="100">
+        </div>
+        <div class="slider-row">
+          <div class="sk"><span>字号</span><span class="sv">16px</span></div>
+          <input type="range" min="10" max="42" value="16">
+        </div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="sk" style="font-size:12.5px;color:var(--muted);margin-bottom:4px">字幕文字</div>
+        <textarea>各位朋友大家好。</textarea>
+      </div>
+    </div>
+    <div class="prop">
+      <div class="ph">工程</div>
+      <div class="row"><span class="k">分辨率</span><span class="v">1080×1920</span></div>
+      <div class="row"><span class="k">帧率</span><span class="v">30 fps</span></div>
+      <div class="row"><span class="k">总时长</span><span class="v acc">44.6s</span></div>
+      <div class="row"><span class="k">来自模板</span><span class="v">t1 · 产品介绍</span></div>
+    </div>
+  </aside>
+</div>
+
+<!-- AI 副驾 -->
+<div class="copilot" id="copilot">
+  <div class="cp-h">
+    <span class="dot"></span>
+    <span class="t">AI 副驾</span>
+    <span class="sub">编辑中 · 已选句 1</span>
+    <button class="fold" id="cpFold">—</button>
+  </div>
+  <div class="cp-body" id="cpBody">
+    <div class="cp-user">第 3 句提到旧名字，删掉它，然后整体节奏快一点</div>
+    <div class="cp-ai">收到，拆成两条指令：<br>
+      ① <b>删除</b>句轨 #03「产品——中汇智谷AIGC一…」(3.89s)<br>
+      ② <b>提速</b>建议改配音语速 1.15×（需要重录配音）</div>
+    <div class="cp-diff">
+      <span class="dim">句轨 #03</span><br>
+      <span class="del">- 产品——中汇智谷AIGC一键生成软件。</span><br>
+      <span class="dim">字幕轨 16 句 → 15 句 · 总时长 44.6s → 40.7s</span>
+    </div>
+    <div class="cp-acts">
+      <button class="cp-btn">应用</button>
+      <button class="cp-btn ghost">撤销</button>
+      <span class="cp-hint">应用即入事件流 · 可回溯</span>
+    </div>
+  </div>
+  <div class="cp-input">
+    <input placeholder="告诉声浪你想怎么改…">
+    <button class="send">↑</button>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const API='http://127.0.0.1:8900';
+const TASK='20261205_112235_58025f';
+
+/* ---- srt 解析(真数据) ---- */
+function parseSRT(t){
+  const out=[];
+  for(const blk of t.trim().split(/\n\s*\n/)){
+    const m=blk.match(/(\d+)\s+(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)\s*\n?([\s\S]*)/);
+    if(!m)continue;
+    const g=n=>+m[n];
+    out.push({i:+m[1],start:g(2)*3600+g(3)*60+g(4)+g(5)/1000,
+      end:g(6)*3600+g(7)*60+g(8)+g(9)/1000,text:m[10].trim().replace(/\n/g,' ')});
+  }
+  return out;
+}
+fetch(API+'/api/media/'+TASK+'/voice.srt').then(r=>r.text()).then(t=>{
+  const segs=parseSRT(t);
+  window.SEGS=segs;
+  const dur=Math.max(...segs.map(s=>s.end));
+  window.DUR=dur;
+
+  /* 字幕轨: 片段宽度=真实时长占比 */
+  const trSub=$('#trSub');
+  trSub.querySelector('.tcontent').insertAdjacentHTML('beforeend', segs.map(s=>
+    `<div class="clip sub" data-i="${s.i}" style="left:${s.start/dur*100}%;width:${Math.max(.8,(s.end-s.start)/dur*100)}%">
+      <span class="ctxt">${s.i} · ${s.text.slice(0,14)}</span>
+      ${(s.end-s.start)/dur*100>5.5?`<span class="cdur">${(s.end-s.start).toFixed(1)}s</span>`:''}</div>`).join(''));
+
+  /* 音频轨: 波形条 */
+  const trAu=$('#trAudio');
+  let bars='';
+  for(let k=0;k<80;k++){
+    const h=18+Math.abs(Math.sin(k*1.7))*60;
+    bars+=`<span class="bar" style="left:${k/80*100}%;top:calc(50% - ${h/2}%);width:.9%;height:${h}%"></span>`;
+  }
+  trAu.querySelector('.tcontent').insertAdjacentHTML('beforeend',`<div class="clip audio" style="left:0;width:100%">${bars}</div>`);
+
+  /* 标尺: 每 5s */
+  let rl='';
+  for(let k=0;k<=Math.floor(dur/5)*5;k+=5){
+    rl+=`<span class="tick" style="left:${k/dur*100}%"></span><span class="tlab" style="left:${k/dur*100}%">${k}s</span>`;
+  }
+  $('#ruler').innerHTML=rl;
+
+  /* 片段点选 → 属性面板联动 */
+  document.querySelectorAll('.clip.sub').forEach(c=>c.onclick=()=>{
+    document.querySelectorAll('.clip').forEach(x=>x.classList.remove('sel'));
+    c.classList.add('sel');
+    const s=segs.find(x=>x.i===+c.dataset.i);
+    const rows=document.querySelectorAll('.prop .row');
+    rows[0].querySelector('.v').textContent='字幕 · 句 '+s.i;
+    rows[1].querySelector('.v').textContent='00:'+String(Math.floor(s.start/60)).padStart(2,'0')+'.'+String(Math.floor(s.start%60)).padStart(2,'0');
+    rows[2].querySelector('.v').textContent=(s.end-s.start).toFixed(2)+'s';
+    document.querySelector('.prop textarea').value=s.text;
+    const v=$('#pv'); v.currentTime=s.start; v.play().catch(()=>{});
+    const sub=document.querySelector('.cp-h .sub');
+    if(sub) sub.textContent='编辑中 · 已选句 '+s.i;
+  });
+  document.querySelectorAll('.clip.tpl').forEach(c=>c.onclick=()=>{
+    document.querySelectorAll('.clip').forEach(x=>x.classList.remove('sel'));
+    c.classList.add('sel');
+  });
+
+  /* 播放同步: 播放头+时间码+字幕 */
+  const v=$('#pv');
+  const sync=()=>{
+    const p=v.currentTime/dur*100;
+    $('#playhead').style.left=p+'%';
+    document.querySelector('.scrub .fill').style.width=p+'%';
+    document.querySelector('.scrub .knob').style.left=p+'%';
+    $('#tc').textContent='00:'+String(Math.floor(v.currentTime/60)).padStart(2,'0')+'.'+
+      String(Math.floor(v.currentTime%60)).padStart(2,'0')+' / 00:'+Math.floor(dur/60)+'.'+String(Math.floor(dur%60)).padStart(2,'0');
+    const cur=segs.find(s=>v.currentTime>=s.start&&v.currentTime<s.end);
+    const st=$('#subTxt');
+    if(st){st.textContent=cur?cur.text:'';st.parentElement.style.display=cur?'':'none'}
+  };
+  v.ontimeupdate=sync;
+  $('#playBtn').onclick=()=>{v.paused?v.play():v.pause()};
+  document.querySelector('.scrub').onclick=e=>{
+    const r=e.currentTarget.getBoundingClientRect();
+    v.currentTime=(e.clientX-r.left)/r.width*dur;
+  };
+
+  /* 副驾折叠 */
+  $('#cpFold').onclick=()=>{
+    const b=$('#cpBody'); const i=document.querySelector('.cp-input');
+    const hidden=b.style.display==='none';
+    b.style.display=hidden?'':'none'; i.style.display=hidden?'':'none';
+    $('#cpFold').textContent=hidden?'—':'+';
+  };
+
+  /* 选中第一句默认 */
+  document.querySelector('.clip.sub').classList.add('sel');
+});
+</script>
+</body>
+</html>
