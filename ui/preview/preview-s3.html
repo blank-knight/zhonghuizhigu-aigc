@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>声浪 · AIGC 剪辑工作台</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#1f1633; --bg-deep:#150f23; --panel:#191229; --panel-2:#1e1531;
+  --border:#362d59; --border-soft:#2a2147;
+  --purple:#6a5fc1; --purple-btn:#79628c; --purple-btn-border:#584674;
+  --lime:#c2ef4e; --pink:#fa7faa; --coral:#ffb287;
+  --text:#ffffff; --muted:#9b94b5; --placeholder:#847ba8;
+  --sans:'Rubik','Microsoft YaHei',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:'JetBrains Mono','Microsoft YaHei',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.5}
+::selection{background:#422082;color:#fff}
+
+/* ---------- 顶栏 ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;
+  padding:13px 24px;border-bottom:1px solid var(--border-soft);background:var(--bg-deep)}
+.brand{display:flex;align-items:center;gap:14px}
+.brand .wave{display:flex;align-items:flex-end;gap:2.5px;height:18px}
+.brand .wave i{width:3px;background:var(--lime);border-radius:2px;animation:wv 1.2s ease-in-out infinite}
+.brand .wave i:nth-child(1){height:6px;animation-delay:0s}
+.brand .wave i:nth-child(2){height:14px;animation-delay:.15s}
+.brand .wave i:nth-child(3){height:9px;animation-delay:.3s}
+.brand .wave i:nth-child(4){height:16px;animation-delay:.45s}
+.brand .wave i:nth-child(5){height:7px;animation-delay:.6s}
+@keyframes wv{50%{transform:scaleY(.4)}}
+.brand h1{font-size:21px;font-weight:600;letter-spacing:.01em}
+.brand .kicker{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--muted)}
+.health{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--lime);
+  border:1px solid var(--border);border-radius:999px;padding:4px 12px;background:var(--panel)}
+.health.off{color:var(--pink)}
+
+/* ---------- 布局 ---------- */
+.wrap{display:grid;grid-template-columns:330px minmax(0,1fr) 300px;gap:14px;
+  padding:16px 24px 40px;align-items:start;max-width:1720px;margin:0 auto}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (max-width:1240px){.wrap{grid-template-columns:300px minmax(0,1fr)}.col-r{grid-column:1/-1}}
+@media (max-width:860px){.wrap{grid-template-columns:1fr}}
+
+/* ---------- 卡 ---------- */
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.card-h{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.card-h .k{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--lime)}
+.card-h h2{font-size:15px;font-weight:600}
+.card-h .n{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted)}
+
+/* ---------- 输入 ---------- */
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tab{font-size:13px;font-weight:500;color:var(--muted);background:var(--bg-deep);border:1px solid var(--border-soft);
+  border-radius:7px;padding:7px 14px;cursor:pointer;transition:.15s}
+.tab.on{background:var(--purple-btn);color:#fff;border-color:var(--purple-btn-border);
+  box-shadow:rgba(0,0,0,.1) 0 1px 3px inset}
+label.f{display:block;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+textarea,input[type=text]{width:100%;background:var(--bg-deep);color:var(--text);border:1px solid var(--border);
+  border-radius:6px;padding:10px 12px;font-family:var(--sans);font-size:13.5px;line-height:1.6;
+  resize:vertical;min-height:108px;outline:none;transition:border-color .15s}
+input[type=text]{min-height:0}
+textarea:focus,input[type=text]:focus{border-color:var(--purple)}
+textarea::placeholder,input::placeholder{color:var(--placeholder)}
+.count{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:right;margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--muted);background:transparent;
+  border:1px solid var(--border);border-radius:999px;padding:5px 12px;cursor:pointer;transition:.15s}
+.chip:hover{color:var(--lime);border-color:var(--lime)}
+select{background:var(--bg-deep);color:var(--text);border:1px solid var(--border);border-radius:6px;
+  padding:8px 11px;font-family:var(--sans);font-size:13px;outline:none;cursor:pointer}
+select option{background:#150f23;color:#fff}
+.cta{display:block;width:100%;margin-top:14px;background:var(--lime);color:#150f23;border:0;border-radius:13px;
+  padding:12px 0;font-family:var(--sans);font-size:15px;font-weight:700;cursor:pointer;
+  box-shadow:rgba(0,0,0,.1) 0 1px 3px inset;transition:.15s}
+.cta:hover:not(:disabled){box-shadow:rgba(0,0,0,.18) 0 .5rem 1.5rem;filter:brightness(1.05)}
+.cta:disabled{background:#2a2147;color:#6b6394;cursor:not-allowed;box-shadow:none}
+
+/* ---------- 生成阶段(跑任务时) ---------- */
+.stg{display:flex;flex-direction:column;gap:8px}
+.srow{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--border-soft);
+  border-radius:8px;background:var(--bg-deep);opacity:.5;transition:.3s}
+.srow.run{opacity:1;border-color:var(--lime);box-shadow:0 0 0 3px #c2ef4e22}
+.srow.done{opacity:1;border-color:var(--border)}
+.srow .no{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--muted);
+  width:22px;height:22px;border:1px solid var(--border);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;flex:none}
+.srow.run .no{color:var(--lime);border-color:var(--lime)}
+.srow .nm{font-size:13.5px;font-weight:500}
+.srow .why{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);max-width:52%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow.run .why{color:var(--lime)}
+.track{height:5px;background:var(--bg-deep);border:1px solid var(--border-soft);border-radius:3px;
+  overflow:hidden;margin-top:12px}
+.fill{height:100%;width:0%;background:var(--lime);transition:width .8s ease}
+
+/* ---------- 可视化面板 ---------- */
+.viz .card-h .n{letter-spacing:.08em}
+#vizBody{display:flex;flex-direction:column;gap:0}
+.vempty{padding:56px 12px;text-align:center;color:var(--muted);font-size:13.5px}
+.vempty b{display:block;color:var(--text);font-size:15px;font-weight:500;margin-bottom:6px}
+
+/* 视频区 */
+.vidwrap{position:relative;background:#000;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+video{display:block;width:100%;max-height:380px;background:#000}
+.subline{position:absolute;left:0;right:0;bottom:14px;text-align:center;pointer-events:none}
+.subline span{display:inline-block;background:rgba(10,6,20,.78);color:#fff;font-size:15px;font-weight:500;
+  padding:3px 14px;border-radius:6px;max-width:86%}
+
+/* 波形 */
+.wavezone{margin-top:12px}
+.wavehead{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.wavehead .k{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--muted)}
+.wavehead .t{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto}
+.wavewrap{position:relative;height:56px;background:var(--bg-deep);border:1px solid var(--border-soft);
+  border-radius:6px;cursor:pointer}
+#waveCv{display:block;width:100%;height:100%}
+.ph{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--coral);border-radius:1px;
+  box-shadow:0 0 8px #ffb28788;pointer-events:none;left:0}
+
+/* 句轨 */
+.segzone{margin-top:12px}
+.segtrack{position:relative;height:44px;background:var(--bg-deep);border:1px solid var(--border-soft);
+  border-radius:6px;overflow:hidden}
+.segbase{position:absolute;top:2px;bottom:2px;left:0;right:0;border:1px dashed var(--border);
+  border-radius:5px;margin:2px}
+.segbase span{position:absolute;left:8px;top:50%;transform:translateY(-50%);
+  font-family:var(--mono);font-size:11px;color:var(--muted)}
+.seg{position:absolute;top:3px;bottom:3px;background:#2a2147;border:1px solid var(--border);
+  border-radius:5px;overflow:hidden;cursor:pointer;transition:background .15s,border-color .15s;
+  display:flex;align-items:center}
+.seg .sn{font-family:var(--mono);font-size:11px;color:var(--muted);padding:0 6px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.seg:hover{background:#332a52;border-color:var(--purple)}
+.seg.act{background:#39554d;border-color:var(--lime);box-shadow:0 0 10px #c2ef4e33}
+.seg.act .sn{color:var(--lime)}
+.seg.enter{animation:segIn .38s cubic-bezier(.22,1,.36,1)}
+@keyframes segIn{from{opacity:0;transform:translateY(14px) scale(.92)}to{opacity:1;transform:none}}
+
+.ruler{position:relative;height:16px;margin-top:2px}
+.ruler i{position:absolute;top:0;width:1px;height:5px;background:var(--border)}
+.ruler b{position:absolute;top:6px;transform:translateX(-50%);font-family:var(--mono);
+  font-size:11px;font-weight:400;color:var(--muted)}
+
+/* 组装回放 */
+.asmbar{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.asmbtn{background:var(--purple-btn);color:#fff;border:1px solid var(--purple-btn-border);border-radius:8px;
+  padding:8px 16px;font-family:var(--sans);font-size:13px;font-weight:600;cursor:pointer;
+  box-shadow:rgba(0,0,0,.1) 0 1px 3px inset}
+.asmbtn:hover{box-shadow:rgba(0,0,0,.18) 0 .5rem 1.5rem}
+.asmbtn:disabled{opacity:.45;cursor:not-allowed}
+.asmnote{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.asmcap{margin-top:10px;font-family:var(--mono);font-size:12px;color:var(--lime);min-height:18px}
+
+/* 数据条 */
+.meta{display:flex;gap:18px;margin-top:12px;flex-wrap:wrap}
+.m{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.m b{display:block;font-size:14px;font-weight:600;color:var(--text);margin-top:1px}
+.m b.lime{color:var(--lime)}
+
+/* ---------- 作品列表 ---------- */
+.list{display:flex;flex-direction:column}
+.item{display:flex;align-items:center;gap:10px;padding:10px 8px;cursor:pointer;
+  border-bottom:1px solid var(--border-soft);border-left:2px solid transparent;transition:.15s}
+.item:last-child{border-bottom:0}
+.item:hover{background:var(--panel-2)}
+.item.sel{border-left-color:var(--lime);background:var(--panel-2)}
+.item .id{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:112px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .tm{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.st{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500}
+.st i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.st.done{color:var(--lime)} .st.done i{background:var(--lime)}
+.st.error{color:var(--pink)} .st.error i{background:var(--pink)}
+.st.queued,.st.running{color:#a99df0} .st.queued i,.st.running i{background:#a99df0;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.empty{padding:22px 8px;text-align:center;color:var(--muted);font-size:13px}
+.errbox{display:none;padding:12px;border:1px solid var(--border);border-radius:8px;
+  color:var(--pink);font-size:13px;margin-bottom:10px}
+.errbox button{margin-top:8px;background:var(--purple-btn);color:#fff;border:1px solid var(--purple-btn-border);
+  border-radius:8px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer}
+
+footer{padding:18px 24px 36px;border-top:1px solid var(--border-soft);background:var(--bg-deep);
+  font-family:var(--mono);font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+    <h1>声浪</h1>
+    <span class="kicker">AI Voice-Video Studio</span>
+  </div>
+  <span class="health" id="health">内核连接中</span>
+</header>
+
+<div class="wrap">
+  <!-- 左:输入 -->
+  <div class="col col-l">
+    <section class="card">
+      <div class="card-h"><span class="k">Input</span><h2>内容输入</h2></div>
+      <div class="tabs">
+        <button class="tab on" data-mode="text">文案直输</button>
+        <button class="tab" data-mode="link">爆款链接</button>
+      </div>
+      <div id="textZone">
+        <label class="f">Script / 口播文案</label>
+        <textarea id="text" placeholder="粘贴或输入口播文案,或点击下方模板快速填入"></textarea>
+        <div class="count" id="count">0 字</div>
+        <div class="chips" id="chips"></div>
+      </div>
+      <div id="linkZone" style="display:none">
+        <label class="f">Douyin Url / 抖音分享链接</label>
+        <input type="text" id="url" placeholder="https://v.douyin.com/xxxxxx">
+      </div>
+      <div style="margin-top:12px">
+        <label class="f">Voice / 配音音色</label>
+        <select id="voice"></select>
+      </div>
+      <button class="cta" id="go" disabled>生成视频</button>
+    </section>
+
+    <section class="card" id="stgCard" style="display:none">
+      <div class="card-h"><span class="k">Pipeline</span><h2>生成阶段</h2><span class="n" id="pstate">RUN</span></div>
+      <div class="stg" id="stg"></div>
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <div class="asmcap" id="note"></div>
+    </section>
+  </div>
+
+  <!-- 中:剪辑过程可视化 -->
+  <div class="col col-c">
+    <section class="card viz">
+      <div class="card-h"><span class="k">Timeline</span><h2>剪辑过程</h2>
+        <span class="n" id="vizState">NO TASK</span></div>
+      <div id="vizBody">
+        <div class="vempty">
+          <b>还没有可展示的剪辑</b>
+          左侧提交文案,或从右侧选择一条已完成的作品<br>
+          每条作品的波形、逐句时间轴都由真实生成数据驱动
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 右:作品 -->
+  <div class="col col-r">
+    <section class="card">
+      <div class="card-h"><span class="k">Works</span><h2>作品列表</h2><span class="n" id="nworks">共 0 条</span></div>
+      <div class="errbox" id="listErr">作品列表加载失败<button id="listRetry">重试</button></div>
+      <div class="list" id="list"></div>
+    </section>
+  </div>
+</div>
+
+<footer>声浪 · shenglang studio · kernel 127.0.0.1:8900 · preview S3 / timeline-viz</footer>
+
+<script>
+const API='http://127.0.0.1:8900';
+const $=s=>document.querySelector(s);
+const VOICES=[
+  {id:'zh-CN-YunxiNeural',name:'云希 · 男声口播'},
+  {id:'zh-CN-YunjianNeural',name:'云健 · 浑厚男声'},
+  {id:'zh-CN-XiaoxiaoNeural',name:'晓晓 · 女声'},
+  {id:'zh-CN-YunyangNeural',name:'云扬 · 新闻男声'}];
+const STAGES=[
+  {nm:'获取底板',from:0,to:28},
+  {nm:'语音合成',from:28,to:68},
+  {nm:'视频合成',from:68,to:100}];
+let mode='text',templates=[],tasks=[],activeId=null,selId=null,taskTimer=null;
+let viz={segs:[],dur:0,peaks:null,raf:0};
+const dpr=window.devicePixelRatio||1;
+
+$('#voice').innerHTML=VOICES.map(v=>`<option value="${v.id}">${v.name}</option>`).join('');
+
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  mode=t.dataset.mode;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  $('#textZone').style.display=mode==='text'?'':'none';
+  $('#linkZone').style.display=mode==='link'?'':'none';
+  gate();
+});
+$('#text').addEventListener('input',()=>{$('#count').textContent=$('#text').value.length+' 字';gate()});
+$('#url').addEventListener('input',gate);
+function gate(){
+  const ok=mode==='text'?$('#text').value.trim().length>0:/^https?:\/\//.test($('#url').value.trim());
+  $('#go').disabled=!ok;
+}
+
+async function loadTemplates(){
+  try{
+    templates=await (await fetch(API+'/api/templates')).json();
+    $('#chips').innerHTML=templates.map(t=>
+      `<button class="chip" data-id="${t.id}">${t.id} · ${t.title}</button>`).join('');
+    document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+      const t=templates.find(x=>x.id===c.dataset.id);
+      $('#text').value=t.text;$('#count').textContent=t.text.length+' 字';gate();
+    });
+  }catch(e){$('#chips').innerHTML='<span class="chip" style="cursor:default">模板加载失败</span>'}
+}
+async function loadHealth(){
+  try{const h=await (await fetch(API+'/api/health')).json();
+    $('#health').textContent='内核在线 · '+h.tasks+' 任务';$('#health').classList.remove('off');
+  }catch(e){$('#health').textContent='内核离线';$('#health').classList.add('off')}
+}
+async function loadList(){
+  try{
+    tasks=await (await fetch(API+'/api/tasks')).json();
+    $('#listErr').style.display='none';renderList();
+  }catch(e){$('#listErr').style.display='block';$('#list').innerHTML=''}
+}
+$('#listRetry').onclick=loadList;
+
+function fmtTime(ts){const d=new Date(ts*1000);
+  const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`}
+function renderList(){
+  $('#nworks').textContent='共 '+tasks.length+' 条';
+  if(!tasks.length){$('#list').innerHTML='<div class="empty">暂无作品 · 左侧生成第一条</div>';return}
+  $('#list').innerHTML=tasks.map(t=>{
+    const st=t.status==='done'?'done':(t.status==='error'?'error':'running');
+    const stTxt=t.status==='done'?'完成':(t.status==='error'?'失败':(t.status==='queued'?'排队':'生成中'));
+    return `<div class="item${t.id===selId?' sel':''}" data-id="${t.id}">
+      <span class="id">${t.id}</span><span class="tm">${fmtTime(t.created)}</span>
+      <span class="st ${st}"><i></i>${stTxt}</span></div>`}).join('');
+  document.querySelectorAll('.item').forEach(i=>i.onclick=()=>selectTask(i.dataset.id));
+}
+
+/* ---------- 阶段卡(生成时) ---------- */
+function renderStages(t){
+  const p=t.progress||0;
+  $('#stg').innerHTML=STAGES.map((s,i)=>{
+    const cls=t.status==='done'?'done':(p>=s.to?'done':(p>=s.from?'run':''));
+    return `<div class="srow ${cls}"><span class="no">${i+1}</span>
+      <span class="nm">${s.nm}</span><span class="why">${cls==='run'?(t.note||''):(cls==='done'?'已完成':'待开始')}</span></div>`}).join('');
+  $('#fill').style.width=p+'%';
+  $('#pstate').textContent=(t.status||'').toUpperCase();
+  $('#note').textContent=t.note||'';
+  $('#note').style.color=t.status==='error'?'var(--pink)':'';
+}
+function showStgCard(on){$('#stgCard').style.display=on?'':'none'}
+
+/* ---------- 可视化主体 ---------- */
+function parseSRT(txt){
+  const out=[];
+  for(const blk of txt.trim().split(/\n\s*\n/)){
+    const m=blk.match(/(\d+)\s+(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)\s*\n?([\s\S]*)/);
+    if(!m)continue;
+    const g=n=>+m[n];
+    const start=g(2)*3600+g(3)*60+g(4)+g(5)/1000;
+    const end=g(6)*3600+g(7)*60+g(8)+g(9)/1000;
+    out.push({i:+m[1],start,end,text:m[10].trim().replace(/\n/g,' ')});
+  }
+  return out;
+}
+function fmtS(x){const m=Math.floor(x/60),s=(x%60).toFixed(1);
+  return m>0?`${m}m${s.padStart(4,'0')}s`:`${s}s`}
+
+async function loadViz(taskId){
+  const media=n=>API+'/api/media/'+taskId+'/'+n;
+  $('#vizState').textContent='LOADING';
+  $('#vizBody').innerHTML=`
+    <div class="vidwrap">
+      <video id="video" controls preload="metadata" src="${media('final.mp4')}"></video>
+      <div class="subline"><span id="subTxt"></span></div>
+    </div>
+    <div class="wavezone">
+      <div class="wavehead"><span class="k">Audio Waveform / 配音波形</span><span class="t" id="waveInfo">解码中</span></div>
+      <div class="wavewrap" id="waveHit"><canvas id="waveCv"></canvas><div class="ph" id="ph"></div></div>
+    </div>
+    <div class="segzone">
+      <div class="wavehead" style="margin-top:0;margin-bottom:6px"><span class="k">Sentence Track / 逐句时间轴</span>
+        <span class="t" id="segInfo"></span></div>
+      <div class="segtrack" id="segTrack"></div>
+      <div class="ruler" id="ruler"></div>
+    </div>
+    <div class="asmbar">
+      <button class="asmbtn" id="asmBtn">回看组装过程</button>
+      <span class="asmnote">结构回放 · 由真实字幕时间轴驱动</span>
+    </div>
+    <div class="asmcap" id="asmCap"></div>
+    <div class="meta" id="meta"></div>`;
+
+  /* srt + waveform 并行取 */
+  const [srtTxt,mp3Buf]=await Promise.all([
+    fetch(media('voice.srt')).then(r=>r.ok?r.text():Promise.reject('srt 404')),
+    fetch(media('voice.mp3')).then(r=>r.ok?r.arrayBuffer():Promise.reject('mp3 404'))]);
+  viz.segs=parseSRT(srtTxt);
+  if(!viz.segs.length)throw new Error('srt 解析为空');
+
+  const video=$('#video');
+  const durReady=new Promise(res=>video.onloadedmetadata=res);
+  await durReady.catch(()=>{});
+  viz.dur=Math.max(video.duration||0,viz.segs[viz.segs.length-1].end)||viz.segs[viz.segs.length-1].end;
+
+  /* 解码真实波形 */
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    const actx=new AC();
+    const buf=await actx.decodeAudioData(mp3Buf);
+    const ch=buf.getChannelData(0);
+    const cv=$('#waveCv');
+    const W=cv.clientWidth*dpr,H=cv.clientHeight*dpr;
+    cv.width=W;cv.height=H;
+    const N=Math.max(120,Math.floor(cv.clientWidth/3));
+    const peaks=new Float32Array(N);
+    const step=Math.floor(ch.length/N)||1;
+    for(let i=0;i<N;i++){
+      let mx=0;
+      for(let j=i*step;j<Math.min((i+1)*step,ch.length);j+=Math.max(1,Math.floor(step/50))){
+        const v=Math.abs(ch[j]);if(v>mx)mx=v;
+      }
+      peaks[i]=mx;
+    }
+    viz.peaks={peaks,N};
+    drawWave(1);
+    $('#waveInfo').textContent=`${fmtS(viz.dur)} · ${N} 桶`;
+    actx.close();
+  }catch(e){$('#waveInfo').textContent='波形解码失败: '+e.message}
+
+  /* 句轨 */
+  const track=$('#segTrack');
+  track.innerHTML=`<div class="segbase"><span>底板视频 · ${fmtS(viz.dur)}</span></div>`+
+    viz.segs.map(s=>`<div class="seg" data-i="${s.i}" style="left:${s.start/viz.dur*100}%;width:${Math.max(1.2,(s.end-s.start)/viz.dur*100)}%">
+      <span class="sn">${s.i} · ${s.text.slice(0,12)}</span></div>`).join('');
+  $('#segInfo').textContent=viz.segs.length+' 句 · 真实 srt';
+  track.querySelectorAll('.seg').forEach(el=>el.onclick=()=>{
+    const s=viz.segs[+el.dataset.i-1];
+    video.currentTime=s.start;video.play().catch(()=>{});
+  });
+  /* 标尺: 每1/8处一刻度 */
+  const ruler=$('#ruler');let rl='';
+  for(let k=0;k<=8;k++){
+    const x=k/8*100;
+    rl+=`<i style="left:${x}%"></i><b style="left:${x}%">${fmtS(viz.dur*k/8)}</b>`;
+  }
+  ruler.innerHTML=rl;
+
+  /* 播放同步 */
+  video.ontimeupdate=syncPlayhead;
+  if(!viz.raf)viz.raf=requestAnimationFrame(loopSync);
+  $('#waveHit').onclick=e=>{
+    const r=e.currentTarget.getBoundingClientRect();
+    video.currentTime=(e.clientX-r.left)/r.width*viz.dur;
+  };
+  $('#asmBtn').onclick=playAssembly;
+  $('#vizState').textContent='READY';
+  syncPlayhead();
+
+  $('#meta').innerHTML=`
+    <div class="m">DURATION<b class="lime">${fmtS(viz.dur)}</b></div>
+    <div class="m">SENTENCES<b>${viz.segs.length}</b></div>
+    <div class="m">AVG / SENT<b>${(viz.dur/viz.segs.length).toFixed(1)}s</b></div>
+    <div class="m">TASK<b>${taskId.slice(-6)}</b></div>`;
+}
+function drawWave(progress){
+  const cv=document.getElementById('waveCv');if(!cv||!viz.peaks)return;
+  const {peaks,N}=viz.peaks;
+  const ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height,mid=H/2;
+  ctx.clearRect(0,0,W,H);
+  const bw=W/N;
+  const upto=Math.floor(N*progress);
+  for(let i=0;i<N;i++){
+    const played=i<upto;
+    ctx.fillStyle=played?'#c2ef4e':'#362d59';
+    const h=Math.max(2*dpr,peaks[i]*mid*.92);
+    ctx.fillRect(i*bw+bw*.18,mid-h/2,bw*.64,h);
+  }
+}
+function syncPlayhead(){
+  const video=document.getElementById('video');if(!video)return;
+  const pct=video.currentTime/viz.dur*100;
+  const ph=document.getElementById('ph');if(ph)ph.style.left=pct+'%';
+  drawWave(video.currentTime/viz.dur);
+  const cur=viz.segs.find(s=>video.currentTime>=s.start&&video.currentTime<s.end);
+  document.querySelectorAll('.seg').forEach(el=>el.classList.toggle('act',cur&&+el.dataset.i===cur.i));
+  const st=document.getElementById('subTxt');
+  if(st){st.textContent=cur?cur.text:'';st.parentElement.style.display=cur?'':'none'}
+}
+function loopSync(){
+  const video=document.getElementById('video');
+  if(video&&!video.paused&&!video.ended)syncPlayhead();
+  viz.raf=requestAnimationFrame(loopSync);
+}
+
+/* ---------- 组装回放动画(档③结构回放, 真数据驱动) ---------- */
+let asmTimers=[];
+function playAssembly(){
+  asmTimers.forEach(clearTimeout);asmTimers=[];
+  const track=document.getElementById('segTrack');if(!track)return;
+  const cap=document.getElementById('asmCap');
+  const segs=track.querySelectorAll('.seg');
+  const video=document.getElementById('video');if(video)video.pause();
+  segs.forEach(el=>{el.classList.remove('enter','act');el.style.opacity=0});
+  const base=track.querySelector('.segbase');if(base){base.style.opacity=0}
+  const D=34; /* 每句步进 ms, 全程≈N*34+1200 */
+  const say=(t,txt)=>asmTimers.push(setTimeout(()=>cap.textContent=txt,t));
+  /* 1. 底板落入 */
+  asmTimers.push(setTimeout(()=>{if(base){base.style.transition='opacity .3s';base.style.opacity=1}},80));
+  say(80,'放入底板视频 · '+fmtS(viz.dur));
+  /* 2. 逐句排入 */
+  segs.forEach((el,i)=>{
+    asmTimers.push(setTimeout(()=>{
+      el.style.transition='opacity .01s';el.style.opacity=1;
+      el.classList.add('enter');
+      cap.textContent=`排入第 ${viz.segs[i].i} 句 · ${fmtS(viz.segs[i].end-viz.segs[i].start)} · "${viz.segs[i].text.slice(0,10)}…"`;
+    },420+i*D));
+  });
+  /* 3. 波形渐进绘制 */
+  const t3=420+segs.length*D+200;
+  say(t3,'对齐配音波形');
+  const t0=performance.now();
+  const anim=()=>{const k=Math.min(1,(performance.now()-t0)/900);drawWave(k);
+    if(k<1)requestAnimationFrame(anim)};
+  asmTimers.push(setTimeout(()=>requestAnimationFrame(anim),t3));
+  /* 4. 完成 */
+  const t4=t3+1100;
+  asmTimers.push(setTimeout(()=>{
+    cap.textContent=`组装完成 · ${viz.segs.length} 句 · ${fmtS(viz.dur)} · 底板+配音+字幕三轨对齐`;
+  },t4));
+}
+
+/* ---------- 选择任务/提交 ---------- */
+function selectTask(id){
+  const t=tasks.find(x=>x.id===id);if(!t)return;
+  selId=id;renderList();
+  if(t.status==='done'){
+    showStgCard(false);activeId=null;
+    loadViz(id).catch(e=>{
+      $('#vizBody').innerHTML=`<div class="vempty"><b>可视化数据加载失败</b>${e.message||e}</div>`;
+      $('#vizState').textContent='ERROR';
+    });
+  }else{
+    showStgCard(true);renderStages(t);
+    activeId=id;startTaskPoll();
+  }
+}
+$('#go').onclick=async()=>{
+  $('#go').disabled=true;$('#go').textContent='提交中…';
+  try{
+    const body=mode==='text'
+      ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value}
+      :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value};
+    const r=await (await fetch(API+'/api/generate',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    activeId=r.task_id;selId=r.task_id;showStgCard(true);startTaskPoll();loadList();
+  }catch(e){
+    $('#note').textContent='提交失败: '+(e.message||'内核不可达');$('#note').style.color='var(--pink)';
+  }
+  $('#go').textContent='生成视频';gate();
+};
+async function tickTask(){
+  if(!activeId)return;
+  try{
+    const t=await (await fetch(API+'/api/tasks/'+activeId)).json();
+    renderStages(t);
+    if(t.status==='done'||t.status==='error'){
+      clearInterval(taskTimer);taskTimer=null;activeId=null;
+      if(t.status==='done'){showStgCard(false);loadViz(t.id).catch(()=>{})}
+      loadList();
+    }
+  }catch(e){}
+}
+function startTaskPoll(){if(taskTimer)clearInterval(taskTimer);taskTimer=setInterval(tickTask,1500);tickTask()}
+
+loadTemplates();loadHealth();loadList();
+setInterval(()=>{loadHealth();loadList()},5000);
+</script>
+</body>
+</html>
