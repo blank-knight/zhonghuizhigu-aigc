@@ -205,6 +205,71 @@ video{display:block;width:100%;max-height:400px;background:#000}
 .item .st.queued,.item .st.running{color:#a99df0} .item .st.queued i,.item .st.running i{background:#a99df0;animation:pulse 1.4s infinite}
 @keyframes pulse{50%{opacity:.35}}
 
+
+/* ---------- 对话主场(首页改造) ---------- */
+.hero{display:flex;flex-direction:column;gap:14px;padding:26px 24px 22px;
+  background:linear-gradient(180deg,rgba(76,179,255,.06),transparent 70%);
+  border:1px solid var(--border-soft);border-radius:14px;margin-bottom:14px}
+.hero .hi{font-size:23px;font-weight:600;letter-spacing:-.01em;color:var(--text)}
+.hero .hi em{font-style:normal;color:var(--accent)}
+.hero .sub{font-size:14.5px;color:var(--muted);margin-top:2px}
+.hero .sub b{color:var(--text2);font-weight:500}
+.heroask{display:flex;gap:10px;align-items:flex-end}
+.heroask textarea{flex:1;min-height:64px;font-size:16.5px;line-height:1.6;padding:14px 16px;
+  border-radius:12px;background:var(--bg-deep);border:1px solid var(--border)}
+.heroask textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(76,179,255,.15)}
+.heroask .sendbtn{height:56px;min-width:120px;background:var(--accent);color:var(--bg);border:0;
+  border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
+.heroask .sendbtn:hover{filter:brightness(1.1)}
+.heroask .sendbtn:disabled{background:var(--panel-2);color:var(--faint);cursor:not-allowed}
+.hero-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hero-chips .lbl{font-family:var(--mono);font-size:12px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase}
+.hero-chips .chip{font-size:13px;padding:6px 14px}
+
+/* 三步引导条 */
+.steps3{display:flex;align-items:stretch;gap:0;margin-bottom:14px}
+.steps3 .s3{flex:1;display:flex;align-items:center;gap:12px;padding:13px 16px;
+  background:var(--surface);border:1px solid var(--border-soft);border-radius:10px}
+.steps3 .s3+.s3{margin-left:-1px;border-top-left-radius:0;border-bottom-left-radius:0}
+.steps3 .s3 .n{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--accent);
+  width:26px;height:26px;border:1px solid rgba(76,179,255,.35);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;flex:none}
+.steps3 .s3 .t{font-size:14px;font-weight:600;color:var(--text)}
+.steps3 .s3 .d{font-size:12.5px;color:var(--muted);margin-top:1px}
+.steps3 .arr{align-self:center;color:var(--faint);padding:0 6px;font-size:15px;flex:none}
+
+/* 模板墙(演示态) */
+.tplwall{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.wcard{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;
+  cursor:pointer;transition:.15s;position:relative}
+.wcard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.wcard .cover{position:relative;height:104px;background:var(--bg-deep);overflow:hidden}
+.wcard .cover video{width:100%;height:100%;object-fit:cover;display:block}
+.wcard .cover .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:12px;color:var(--faint)}
+.wcard .cover .play{position:absolute;right:8px;bottom:8px;font-family:var(--mono);font-size:11px;
+  color:var(--bg);background:var(--accent);border-radius:4px;padding:2px 8px;opacity:0;transition:.15s}
+.wcard:hover .play{opacity:1}
+.wcard .info{padding:11px 13px}
+.wcard .tt{font-size:14px;font-weight:600;color:var(--text)}
+.wcard .td{font-size:12px;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden}
+.wcard .use{margin-top:9px;width:100%;background:transparent;color:var(--accent);border:1px solid rgba(76,179,255,.35);
+  border-radius:7px;padding:7px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
+.wcard .use:hover{background:var(--accent);color:var(--bg)}
+
+/* FAQ */
+.faq{display:flex;flex-direction:column;gap:0;border:1px solid var(--border-soft);border-radius:12px}
+.faq .qa{padding:13px 16px;border-bottom:1px solid var(--border-soft)}
+.faq .qa:last-child{border-bottom:0}
+.faq .q{font-size:14px;font-weight:600;color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:8px}
+.faq .q::before{content:'?';font-family:var(--mono);font-size:12px;color:var(--accent);
+  width:20px;height:20px;border:1px solid rgba(76,179,255,.35);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;flex:none}
+.faq .a{display:none;font-size:13px;color:var(--muted);margin-top:8px;padding-left:28px;line-height:1.6}
+.faq .qa.open .a{display:block}
+.faq .qa.open .q{color:var(--text)}
+
 footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(--bg-deep);
   font-family:var(--mono);font-size:12px;color:var(--muted)}
 </style>
@@ -241,8 +306,29 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
 
   <!-- 主区 -->
   <main class="main">
-    <!-- 01 一键成片 -->
+    <!-- 01 对话主场 + 一键成片 -->
     <section class="screen on" id="scr-gen">
+      <div class="hero">
+        <div class="hi">你好，我是声浪。<em>给我口播、素材或一句想法</em>，我帮你剪成片。</div>
+        <div class="sub">配音、字幕、成片全自动 · 编辑过程全程可视 · <b>每一处改动看得见、撤得回</b></div>
+        <div class="heroask">
+          <textarea id="heroText" placeholder="说说你想做什么视频…（例：帮我做一条介绍声浪的口播，1 分钟左右）"></textarea>
+          <button class="sendbtn" id="heroGo" disabled>剪成片</button>
+        </div>
+        <div class="hero-chips">
+          <span class="lbl">试试</span>
+          <span id="heroChips"></span>
+        </div>
+      </div>
+
+      <div class="steps3">
+        <div class="s3"><span class="n">1</span><div><div class="t">挑模板</div><div class="d">或直接说需求</div></div></div>
+        <span class="arr">→</span>
+        <div class="s3"><span class="n">2</span><div><div class="t">放口播和素材</div><div class="d">贴文案 / 链接 / 素材</div></div></div>
+        <span class="arr">→</span>
+        <div class="s3"><span class="n">3</span><div><div class="t">我或你来剪</div><div class="d">AI 自动 + 剪辑台精修</div></div></div>
+      </div>
+
       <div class="card">
         <div class="card-h"><span class="k">Create</span><h2>一键成片</h2></div>
         <div class="tabs">
@@ -270,6 +356,23 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
         <div class="track"><div class="fill" id="fill"></div></div>
         <div class="mdur" style="margin-top:10px" id="note"></div>
       </div>
+
+      <section class="zone" style="margin-bottom:14px">
+        <div class="card-h" style="margin-bottom:10px"><span class="k">Templates</span><h2>模板墙</h2><span class="n">点封面看演示</span></div>
+        <div class="tplwall" id="tplWall"></div>
+      </section>
+
+      <section class="zone" style="margin-bottom:14px">
+        <div class="card-h" style="margin-bottom:10px"><span class="k">FAQ</span><h2>常见问题</h2></div>
+        <div class="faq" id="faqBox">
+          <div class="qa"><div class="q">怎么改已生成的视频？</div>
+            <div class="a">右侧作品轨选任意作品，进入「剪辑台」：删句、改字、调序，每次保存都会真实重新合成视频。也可以用右下角 AI 副驾，说一句话让它改。</div></div>
+          <div class="qa"><div class="q">导出的视频在哪里？</div>
+            <div class="a">每个作品在剪辑台里可直接播放和下载（mp4）；配音音频和字幕文件在素材库里可复用。</div></div>
+          <div class="qa"><div class="q">用一句话能定制到什么程度？</div>
+            <div class="a">在输入框描述需求（主题/时长/风格），声浪会生成对应文案再出片；成片后继续用剪辑台或 AI 副驾迭代。</div></div>
+        </div>
+      </section>
     </section>
 
     <!-- 02 剪辑台 -->
@@ -433,6 +536,7 @@ async function loadTemplates(){
       $$('.nav a[data-s="gen"]')[0].click();
     });
   }catch(e){}
+  renderTplWall();
 }
 async function loadHealth(){
   try{const h=await (await fetch(API+'/api/health')).json();
@@ -664,6 +768,59 @@ function renderWorksGrid(){
     if(t&&t.status==='done'){$$('.nav a[data-s="edit"]')[0].click();loadEdit(t.id)}
   });
 }
+
+
+/* ====== 对话主场 ====== */
+const heroText=document.getElementById('heroText');
+const heroGo=document.getElementById('heroGo');
+function heroGate(){
+  const ok=heroText.value.trim().length>4;
+  heroGo.disabled=!ok;
+}
+heroText.addEventListener('input',heroGate);
+heroText.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))heroGo.click()});
+heroGo.onclick=()=>{
+  $('#text').value=heroText.value.trim();
+  $('#count').textContent=heroText.value.trim().length+' 字';
+  gate();
+  $('#go').click();
+  $('#stgCard').style.display='';
+  $('#stgCard').scrollIntoView({behavior:'smooth',block:'center'});
+};
+
+/* ====== 模板墙(演示=真实成片) ====== */
+function renderTplWall(){
+  const wall=document.getElementById('tplWall');
+  if(!wall)return;
+  wall.innerHTML=templates.map(t=>`
+    <div class="wcard" data-id="${t.id}">
+      <div class="cover">
+        <video src="${API+'/api/media/20261205_112235_58025f/final.mp4'}" preload="metadata" muted></video>
+        <span class="play">DEMO</span>
+      </div>
+      <div class="info">
+        <div class="tt">${t.title}</div>
+        <div class="td">${t.text.slice(0,42)}…</div>
+        <button class="use">使用模板</button>
+      </div>
+    </div>`).join('');
+  wall.querySelectorAll('.wcard').forEach(c=>{
+    c.querySelector('.cover video').onclick=()=>{
+      const v=c.querySelector('video');
+      if(v.paused){v.play();v.controls=true}else{v.pause()}
+    };
+    c.querySelector('.use').onclick=e=>{
+      e.stopPropagation();
+      const t=templates.find(x=>x.id===c.dataset.id);
+      heroText.value=t.text;heroGate();
+      heroText.focus();
+      heroText.scrollIntoView({behavior:'smooth',block:'center'});
+    };
+  });
+}
+
+/* ====== FAQ 折叠 ====== */
+document.querySelectorAll('#faqBox .q').forEach(q=>q.onclick=()=>q.parentElement.classList.toggle('open'));
 
 /* ====== 启动 ====== */
 loadTemplates();loadHealth();loadList();
