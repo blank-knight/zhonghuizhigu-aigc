@@ -97,7 +97,7 @@ button{font-family:inherit}
 .tl-tools .zoom{display:flex;gap:2px}
 .tl-tools .zoom button{width:26px;height:26px;border-radius:6px;background:var(--surface);
   border:1px solid var(--border-soft);color:var(--muted);cursor:pointer;font-family:var(--mono);font-size:13px}
-.tl-body{flex:1;overflow-y:auto;border:1px solid var(--border-soft);border-radius:10px;background:var(--bg-deep)}
+.tl-body{flex:1;overflow-y:auto;border:1px solid var(--border-soft);border-radius:10px;background:var(--bg-deep);position:relative}
 .ruler-row{display:grid;grid-template-columns:78px 1fr;height:24px;border-bottom:1px solid var(--border-soft);
   position:sticky;top:0;background:var(--bg-deep);z-index:8}
 .ruler-row .rl-label{border-right:1px solid var(--border-soft);font-family:var(--mono);font-size:11px;
@@ -106,14 +106,11 @@ button{font-family:inherit}
 .ruler-row .tick{position:absolute;top:0;width:1px;height:7px;background:var(--border)}
 .ruler-row .tlab{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--mono);
   font-size:11px;color:var(--muted)}
-.playhead-col{display:grid;grid-template-columns:78px 1fr;position:sticky;top:24px;left:0;right:0;height:0;
-  z-index:7;pointer-events:none;border-top:0}
-.playhead-col .ph-label{visibility:hidden}
-.playhead-col .ph-line{position:relative;height:0}
-.playhead-col .ph-line::after{content:'';position:absolute;top:0;bottom:0;left:0;width:2px;background:var(--coral);
-  box-shadow:0 0 6px rgba(255,158,94,.4)}
-.playhead-col .ph-line::before{content:'';position:absolute;top:0;left:-4px;border:5px solid transparent;border-top-color:var(--coral);
-  z-index:1}
+.playhead-col{position:absolute;top:0;bottom:0;left:0;right:0;z-index:7;pointer-events:none}
+.playhead-col .ph-line{position:absolute;top:0;bottom:0;width:2px;background:var(--coral);
+  box-shadow:0 0 6px rgba(255,158,122,.45);border-radius:1px;left:0}
+.playhead-col .ph-line::before{content:'';position:absolute;top:0;left:-4px;border:5px solid transparent;
+  border-top-color:var(--coral)}
 
 .track{display:grid;grid-template-columns:78px 1fr;height:58px;border-bottom:1px solid var(--border-soft)}
 .track .tlabel{border-right:1px solid var(--border-soft);display:flex;align-items:center;justify-content:center;
@@ -289,7 +286,7 @@ button{font-family:inherit}
           <div class="tcontent"></div>
         </div>
         <div class="newtrack">+ 拖素材到这片空白，会新建一条轨道</div>
-        <div class="playhead-col" id="playhead"><span class="ph-label">_</span><span class="ph-line" id="phLine"></span></div>
+        <div class="playhead-col" id="playhead"><div class="ph-line" id="phLine"></div></div>
       </div>
     </div>
   </main>
@@ -424,9 +421,9 @@ fetch(API+'/api/media/'+TASK+'/voice.srt').then(r=>r.text()).then(t=>{
 
   /* 播放同步: 播放头+时间码+字幕 */
   const v=$('#pv');
-  const sync=()=>{
+  window.__sync=()=>{
     const p=v.currentTime/dur*100;
-    $('#phLine').style.left=p+'%';
+    $('#phLine').style.left='calc(78px + (100% - 79px) * '+(p/100)+')';
     document.querySelector('.scrub .fill').style.width=p+'%';
     document.querySelector('.scrub .knob').style.left=p+'%';
     $('#tc').textContent='00:'+String(Math.floor(v.currentTime/60)).padStart(2,'0')+'.'+
@@ -435,8 +432,12 @@ fetch(API+'/api/media/'+TASK+'/voice.srt').then(r=>r.text()).then(t=>{
     const st=$('#subTxt');
     if(st){st.textContent=cur?cur.text:'';st.parentElement.style.display=cur?'':'none'}
   };
-  v.ontimeupdate=sync;
+  v.ontimeupdate=window.__sync;
+  window.__sync();
   $('#playBtn').onclick=()=>{v.paused?v.play():v.pause()};
+  v.onplay=()=>{$('#playBtn').textContent='II';$('#playBtn').title='暂停'};
+  v.onpause=()=>{$('#playBtn').textContent='▶';$('#playBtn').title='播放'};
+  v.onended=()=>{$('#playBtn').textContent='▶'};
   document.querySelector('.scrub').onclick=e=>{
     const r=e.currentTarget.getBoundingClientRect();
     v.currentTime=(e.clientX-r.left)/r.width*dur;
