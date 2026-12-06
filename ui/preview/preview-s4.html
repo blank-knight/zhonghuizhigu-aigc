@@ -430,7 +430,7 @@ async function loadTemplates(){
       $$('#tplGrid .tcard').forEach(x=>x.classList.remove('on'));c.classList.add('on');
       const t=templates.find(x=>x.id===c.dataset.id);
       $('#text').value=t.text;$('#count').textContent=t.text.length+' 字';gate();
-      $$('.nav a[data-s="gen"]').click();
+      $$('.nav a[data-s="gen"]')[0].click();
     });
   }catch(e){}
 }
@@ -466,7 +466,7 @@ function selectTask(id){
   const t=tasks.find(x=>x.id===id);if(!t)return;
   selId=id;renderList();
   if(t.status==='done')loadEdit(id);
-  else{$$('.nav a[data-s="gen"]').click();$('#stgCard').style.display='';
+  else{$$('.nav a[data-s="gen"]')[0].click();$('#stgCard').style.display='';
     renderStages(t);activeId=id;startTaskPoll()}
 }
 
@@ -564,9 +564,9 @@ function renderSegs(){
         <div class="txt" id="txt-${s.i}">${s.text}</div>
         <div class="tm">${fmtS(s.end-s.start)}</div>
       </div>
-      <button class="tb" data-a="play" data-i="${s.i}" title="试听">▷</button>
-      <button class="tb" data-a="edit" data-i="${s.i}" title="改字">✎</button>
-      <button class="tb${cut?' cut':''}" data-a="del" data-i="${s.i}" title="删句">✕</button>
+      <button class="tb" data-a="play" data-i="${s.i}" title="试听">P</button>
+      <button class="tb" data-a="edit" data-i="${s.i}" title="改字">E</button>
+      <button class="tb${cut?' cut':''}" data-a="del" data-i="${s.i}" title="删句">×</button>
     </div>`}).join('');
   $$('#segList .tb').forEach(b=>b.onclick=()=>{
     const i=+b.dataset.i, a=b.dataset.a;
@@ -661,7 +661,7 @@ function renderWorksGrid(){
     </div>`}).join('');
   $$('#worksGrid .mcard').forEach(c=>c.onclick=()=>{
     const t=tasks.find(x=>x.id===c.dataset.id);
-    if(t&&t.status==='done'){$$('.nav a[data-s="edit"]').click();loadEdit(t.id)}
+    if(t&&t.status==='done'){$$('.nav a[data-s="edit"]')[0].click();loadEdit(t.id)}
   });
 }
 
