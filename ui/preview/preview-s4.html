@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>声浪 · AI 视频创作台</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#1f1633; --bg-deep:#150f23; --panel:#191229; --panel-2:#1e1531;
+  --border:#362d59; --border-soft:#2a2147;
+  --purple:#6a5fc1; --purple-btn:#79628c; --purple-btn-border:#584674;
+  --lime:#c2ef4e; --pink:#fa7faa; --coral:#ffb287;
+  --text:#ffffff; --muted:#9b94b5; --placeholder:#847ba8;
+  --sans:'Rubik','Microsoft YaHei',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:'JetBrains Mono','Microsoft YaHei',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.5}
+::selection{background:#422082;color:#fff}
+button{font-family:var(--sans)}
+
+/* ---------- 顶栏 ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 22px;border-bottom:1px solid var(--border-soft);background:var(--bg-deep)}
+.brand{display:flex;align-items:center;gap:13px}
+.brand .wave{display:flex;align-items:flex-end;gap:2.5px;height:17px}
+.brand .wave i{width:3px;background:var(--lime);border-radius:2px;animation:wv 1.2s ease-in-out infinite}
+.brand .wave i:nth-child(1){height:6px}.brand .wave i:nth-child(2){height:13px;animation-delay:.15s}
+.brand .wave i:nth-child(3){height:9px;animation-delay:.3s}.brand .wave i:nth-child(4){height:15px;animation-delay:.45s}
+.brand .wave i:nth-child(5){height:7px;animation-delay:.6s}
+@keyframes wv{50%{transform:scaleY(.4)}}
+.brand h1{font-size:20px;font-weight:600}
+.brand .kicker{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--muted)}
+.health{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--lime);
+  border:1px solid var(--border);border-radius:999px;padding:4px 12px;background:var(--panel)}
+.health.off{color:var(--pink)}
+
+/* ---------- 三区布局 ---------- */
+.layout{display:grid;grid-template-columns:200px minmax(0,1fr) 280px;gap:0;height:calc(100vh - 57px)}
+@media (max-width:1240px){.layout{grid-template-columns:64px minmax(0,1fr) 280px}.nav .navtxt{display:none}.nav a{justify-content:center;padding:11px 0}}
+@media (max-width:980px){.layout{grid-template-columns:1fr;height:auto;overflow:auto}.nav{flex-direction:row;overflow-x:auto}.rail{display:none}}
+
+/* ---------- 左:功能导航 ---------- */
+.nav{display:flex;flex-direction:column;padding:12px 10px;gap:2px;border-right:1px solid var(--border-soft);background:var(--bg-deep)}
+.nav .nav-h{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--muted);
+  text-transform:uppercase;padding:10px 12px 8px}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;color:var(--muted);
+  font-size:13.5px;font-weight:500;cursor:pointer;transition:.15s;border:1px solid transparent}
+.nav a:hover{color:var(--text);background:var(--panel)}
+.nav a.on{color:var(--text);background:var(--panel);border-color:var(--border)}
+.nav a.on .nv{color:var(--lime)}
+.nav .nv{font-family:var(--mono);font-size:11px;font-weight:600;color:#8d84ad;width:18px;text-align:center;flex:none}
+.nav .ndiv{height:1px;background:var(--border-soft);margin:8px 12px}
+.nav .soon{font-family:var(--mono);font-size:12px;color:#8d84ad;padding:1px 6px;border:1px solid var(--border-soft);
+  border-radius:4px;margin-left:auto}
+.nav .soon-h{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:#8d84ad;text-transform:uppercase;
+  padding:12px 12px 6px}
+
+/* ---------- 中:主区 ---------- */
+.main{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.screen{display:none;flex-direction:column;overflow:auto;padding:18px 20px;flex:1}
+.screen.on{display:flex}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.card-h{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.card-h .k{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--lime)}
+.card-h h2{font-size:15px;font-weight:600}
+.card-h .n{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.hint{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+
+/* ---- 生成屏 ---- */
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tab{font-size:13px;font-weight:500;color:var(--muted);background:var(--bg-deep);border:1px solid var(--border-soft);
+  border-radius:7px;padding:7px 14px;cursor:pointer;transition:.15s}
+.tab.on{background:var(--purple-btn);color:#fff;border-color:var(--purple-btn-border);
+  box-shadow:rgba(0,0,0,.1) 0 1px 3px inset}
+label.f{display:block;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+textarea,input[type=text]{width:100%;background:var(--bg-deep);color:var(--text);border:1px solid var(--border);
+  border-radius:6px;padding:10px 12px;font-family:var(--sans);font-size:13.5px;line-height:1.6;
+  resize:vertical;min-height:104px;outline:none;transition:border-color .15s}
+input[type=text]{min-height:0}
+textarea:focus,input[type=text]:focus{border-color:var(--purple)}
+textarea::placeholder,input::placeholder{color:var(--placeholder)}
+.count{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:right;margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--muted);background:transparent;
+  border:1px solid var(--border);border-radius:999px;padding:5px 12px;cursor:pointer;transition:.15s}
+.chip:hover{color:var(--lime);border-color:var(--lime)}
+select{background:var(--bg-deep);color:var(--text);border:1px solid var(--border);border-radius:6px;
+  padding:8px 11px;font-family:var(--sans);font-size:13px;outline:none;cursor:pointer}
+select option{background:#150f23;color:#fff}
+.cta{display:block;width:100%;margin-top:14px;background:var(--lime);color:#150f23;border:0;border-radius:13px;
+  padding:12px 0;font-size:15px;font-weight:700;cursor:pointer;
+  box-shadow:rgba(0,0,0,.1) 0 1px 3px inset;transition:.15s}
+.cta:hover:not(:disabled){box-shadow:rgba(0,0,0,.18) 0 .5rem 1.5rem;filter:brightness(1.05)}
+.cta:disabled{background:#2a2147;color:#6b6394;cursor:not-allowed;box-shadow:none}
+
+.stg{display:flex;flex-direction:column;gap:8px}
+.srow{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--border-soft);
+  border-radius:8px;background:var(--bg-deep);opacity:.5;transition:.3s}
+.srow.run{opacity:1;border-color:var(--lime);box-shadow:0 0 0 3px #c2ef4e22}
+.srow.done{opacity:1}
+.srow .no{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--muted);width:22px;height:22px;
+  border:1px solid var(--border);border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+.srow.run .no{color:var(--lime);border-color:var(--lime)}
+.srow .nm{font-size:13.5px;font-weight:500}
+.srow .why{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);max-width:52%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow.run .why{color:var(--lime)}
+.track{height:5px;background:var(--bg-deep);border:1px solid var(--border-soft);border-radius:3px;overflow:hidden;margin-top:12px}
+.fill{height:100%;width:0%;background:var(--lime);transition:width .8s ease}
+
+/* ---- 剪辑台屏 ---- */
+.vidwrap{position:relative;background:#000;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+video{display:block;width:100%;max-height:400px;background:#000}
+.subline{position:absolute;left:0;right:0;bottom:14px;text-align:center;pointer-events:none}
+.subline span{display:inline-block;background:rgba(10,6,20,.78);color:#fff;font-size:15px;font-weight:500;
+  padding:3px 14px;border-radius:6px;max-width:86%}
+.wavewrap{position:relative;height:52px;background:var(--bg-deep);border:1px solid var(--border-soft);
+  border-radius:6px;cursor:pointer;margin-top:10px}
+#waveCv{display:block;width:100%;height:100%}
+.ph{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--coral);border-radius:1px;left:0;pointer-events:none}
+.ruler{position:relative;height:16px;margin-top:2px}
+.ruler i{position:absolute;top:0;width:1px;height:5px;background:var(--border)}
+.ruler b{position:absolute;top:6px;transform:translateX(-50%);font-family:var(--mono);font-size:11px;
+  font-weight:400;color:var(--muted)}
+
+/* 句子脚本列表(剪辑主操作区) */
+.seglist{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.segrow{display:grid;grid-template-columns:30px minmax(0,1fr) 24px 24px 24px;align-items:center;gap:8px;
+  padding:8px 10px;background:var(--bg-deep);border:1px solid var(--border-soft);border-radius:8px;transition:.15s}
+.segrow.cut{opacity:.35;border-style:dashed}
+.segrow.playing{border-color:var(--lime);box-shadow:0 0 0 3px #c2ef4e22}
+.segrow .sn{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:center}
+.segrow .txt{font-size:13.5px;min-width:0}
+.segrow .txt[contenteditable=true]{outline:none;border-bottom:1px dashed var(--border);padding:1px 2px}
+.segrow .txt[contenteditable=true]:focus{border-bottom-color:var(--lime)}
+.segrow .tm{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:2px}
+.segrow .tb{width:24px;height:24px;border:1px solid var(--border);border-radius:6px;background:transparent;
+  color:var(--muted);cursor:pointer;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;transition:.15s}
+.segrow .tb:hover{color:var(--lime);border-color:var(--lime)}
+.segrow .tb.cut{color:var(--pink);border-color:var(--pink)}
+.segrow .tb.dnp{cursor:not-allowed;opacity:.3}
+.editbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.pbtn{background:var(--purple-btn);color:#fff;border:1px solid var(--purple-btn-border);border-radius:8px;
+  padding:9px 18px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:rgba(0,0,0,.1) 0 1px 3px inset}
+.pbtn:hover:not(:disabled){box-shadow:rgba(0,0,0,.18) 0 .5rem 1.5rem}
+.pbtn:disabled{opacity:.4;cursor:not-allowed}
+.pbtn.lime{background:var(--lime);color:#150f23;border-color:transparent}
+.pbtn.ghost{background:transparent;color:var(--muted);border-color:var(--border)}
+.changes{display:none;font-family:var(--mono);font-size:12px;color:var(--lime);margin-top:10px}
+.mdur{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.mdur b{color:var(--text)}
+.mdur b.lime{color:var(--lime)}
+
+/* ---- 素材/模板/发布屏 ---- */
+.grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.tcard{background:var(--bg-deep);border:1px solid var(--border-soft);border-radius:10px;padding:14px;cursor:pointer;transition:.15s}
+.tcard:hover{border-color:var(--purple);background:var(--panel-2)}
+.tcard.on{border-color:var(--lime);box-shadow:0 0 0 3px #c2ef4e22}
+.tcard .tt{font-size:13.5px;font-weight:600;margin-bottom:4px}
+.tcard .td{font-size:12px;color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.tcard .tk{font-family:var(--mono);font-size:11px;color:var(--lime);margin-top:8px}
+.mcard{background:var(--bg-deep);border:1px solid var(--border-soft);border-radius:10px;padding:14px}
+.mcard .mt{font-size:13.5px;font-weight:600;margin-bottom:6px}
+.mcard .md{font-size:12.5px;color:var(--muted)}
+.mcard .mw{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px}
+.mcard .mw b{color:var(--text);font-weight:600}
+.sooncard{display:flex;align-items:center;gap:12px;padding:14px;background:var(--bg-deep);
+  border:1px dashed var(--border);border-radius:10px}
+.sooncard .si{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--border);
+  border-radius:6px;padding:3px 8px;flex:none}
+.sooncard .st{font-size:13px;font-weight:500}
+.sooncard .sd{font-size:12px;color:var(--muted);margin-top:2px}
+.platform{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg-deep);
+  border:1px solid var(--border-soft);border-radius:10px;margin-bottom:10px}
+.platform .pn{font-size:13.5px;font-weight:600;width:88px}
+.platform .pd{font-size:12px;color:var(--muted);flex:1}
+.platform .pst{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:4px;
+  border:1px solid var(--border);color:var(--muted)}
+.platform .pst.lime{color:var(--lime);border-color:var(--lime)}
+.empty2{padding:40px 10px;text-align:center;color:var(--muted);font-size:13px}
+.empty2 b{display:block;color:var(--text);font-size:14.5px;font-weight:500;margin-bottom:6px}
+
+/* ---------- 右:作品轨 ---------- */
+.rail{border-left:1px solid var(--border-soft);background:var(--bg-deep);display:flex;flex-direction:column;overflow:hidden}
+.rail .card-h{padding:14px 14px 10px;margin-bottom:0}
+.rail .list{flex:1;overflow:auto;padding:4px 8px 12px}
+.item{display:flex;align-items:center;gap:9px;padding:9px 8px;cursor:pointer;
+  border-bottom:1px solid var(--border-soft);border-left:2px solid transparent;transition:.15s;border-radius:4px}
+.item:hover{background:var(--panel-2)}
+.item.sel{border-left-color:var(--lime);background:var(--panel-2)}
+.item .id{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:0;flex:1;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .st{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:500;flex:none}
+.item .st i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.item .st.done{color:var(--lime)} .item .st.done i{background:var(--lime)}
+.item .st.error{color:var(--pink)} .item .st.error i{background:var(--pink)}
+.item .st.queued,.item .st.running{color:#a99df0} .item .st.queued i,.item .st.running i{background:#a99df0;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+
+footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(--bg-deep);
+  font-family:var(--mono);font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+    <h1>声浪</h1>
+    <span class="kicker">AI Video Studio</span>
+  </div>
+  <span class="health" id="health">内核连接中</span>
+</header>
+
+<div class="layout">
+  <!-- 左导航 -->
+  <nav class="nav">
+    <div class="nav-h">创作</div>
+    <a class="on" data-s="gen"><span class="nv">01</span><span class="navtxt">一键成片</span></a>
+    <a data-s="edit"><span class="nv">02</span><span class="navtxt">剪辑台</span></a>
+    <a data-s="tpl"><span class="nv">03</span><span class="navtxt">模板文案</span></a>
+    <a data-s="assets"><span class="nv">04</span><span class="navtxt">素材库</span></a>
+    <div class="ndiv"></div>
+    <div class="nav-h">作品</div>
+    <a data-s="works"><span class="nv">05</span><span class="navtxt">作品库</span></a>
+    <div class="ndiv"></div>
+    <div class="soon-h">即将上线</div>
+    <a style="pointer-events:none"><span class="nv">06</span><span class="navtxt" style="color:#8d84ad">数字人口播</span><span class="soon">SOON</span></a>
+    <a style="pointer-events:none"><span class="nv">07</span><span class="navtxt" style="color:#8d84ad">爆款复刻</span><span class="soon">SOON</span></a>
+    <a style="pointer-events:none"><span class="nv">08</span><span class="navtxt" style="color:#8d84ad">一键发布</span><span class="soon">SOON</span></a>
+    <a style="pointer-events:none"><span class="nv">09</span><span class="navtxt" style="color:#8d84ad">视频翻译</span><span class="soon">SOON</span></a>
+  </nav>
+
+  <!-- 主区 -->
+  <main class="main">
+    <!-- 01 一键成片 -->
+    <section class="screen on" id="scr-gen">
+      <div class="card">
+        <div class="card-h"><span class="k">Create</span><h2>一键成片</h2></div>
+        <div class="tabs">
+          <button class="tab on" data-mode="text">文案直输</button>
+          <button class="tab" data-mode="link">爆款链接</button>
+        </div>
+        <div id="textZone">
+          <label class="f">Script / 口播文案</label>
+          <textarea id="text" placeholder="粘贴或输入口播文案,或去「模板文案」屏选一个起点"></textarea>
+          <div class="count" id="count">0 字</div>
+        </div>
+        <div id="linkZone" style="display:none">
+          <label class="f">Douyin Url / 抖音分享链接</label>
+          <input type="text" id="url" placeholder="https://v.douyin.com/xxxxxx">
+        </div>
+        <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
+          <select id="voice"></select>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">edge-tts</span>
+        </div>
+        <button class="cta" id="go" disabled>生成视频</button>
+      </div>
+      <div class="card" id="stgCard" style="display:none">
+        <div class="card-h"><span class="k">Pipeline</span><h2>生成阶段</h2><span class="n" id="pstate">RUN</span></div>
+        <div class="stg" id="stg"></div>
+        <div class="track"><div class="fill" id="fill"></div></div>
+        <div class="mdur" style="margin-top:10px" id="note"></div>
+      </div>
+    </section>
+
+    <!-- 02 剪辑台 -->
+    <section class="screen" id="scr-edit">
+      <div id="editEmpty" class="card">
+        <div class="empty2"><b>先选一条作品</b>右侧作品轨点任意作品,进入剪辑台<br>
+          支持删句、改字、调序、试听 —— 每次保存都会真实重新合成视频</div>
+      </div>
+      <div id="editBody" style="display:none">
+        <div class="card">
+          <div class="card-h"><span class="k">Timeline</span><h2>剪辑台</h2>
+            <span class="n" id="editState">—</span></div>
+          <div class="vidwrap">
+            <video id="video2" controls preload="metadata"></video>
+            <div class="subline"><span id="subTxt2"></span></div>
+          </div>
+          <div class="wavewrap" id="waveHit2"><canvas id="waveCv2"></canvas><div class="ph" id="ph2"></div></div>
+          <div class="ruler" id="ruler2"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="k">Script</span><h2>句子脚本</h2>
+            <span class="n" id="segInfo2">0 句</span></div>
+          <div class="hint">点喇叭试听单句 · 点铅笔改字 · 点叉删句 · 点箭头上下移 · 改完点「重合成」产出新视频</div>
+          <div class="seglist" id="segList"></div>
+          <div class="editbar">
+            <button class="pbtn lime" id="applyEdit">重合成</button>
+            <button class="pbtn ghost" id="resetEdit">撤销全部修改</button>
+            <span class="mdur" id="durInfo">时长 <b id="curDur">—</b> → <b class="lime" id="newDur">—</b></span>
+            <span class="changes" id="chgInfo"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 模板文案 -->
+    <section class="screen" id="scr-tpl">
+      <div class="card">
+        <div class="card-h"><span class="k">Templates</span><h2>模板文案</h2><span class="n" id="nTpl">0 套</span></div>
+        <div class="grid3" id="tplGrid"></div>
+      </div>
+    </section>
+
+    <!-- 04 素材库 -->
+    <section class="screen" id="scr-assets">
+      <div class="card">
+        <div class="card-h"><span class="k">Assets</span><h2>素材库</h2><span class="n" id="nAssets">0 项</span></div>
+        <div class="grid3" id="assetGrid"></div>
+      </div>
+      <div class="card">
+        <div class="hint">每个任务的配音、字幕、成片都是素材,可从这里直取复用。上传/数字人/AI 生图在路上了。</div>
+      </div>
+    </section>
+
+    <!-- 05 作品库 -->
+    <section class="screen" id="scr-works">
+      <div class="card">
+        <div class="card-h"><span class="k">Works</span><h2>作品库</h2><span class="n" id="nWorks2">共 0 条</span></div>
+        <div class="grid3" id="worksGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 右:作品轨 -->
+  <aside class="rail">
+    <div class="card-h" style="padding-bottom:8px"><span class="k">Works</span><h2>作品轨</h2>
+      <span class="n" id="nworks">0</span></div>
+    <div class="list" id="list"></div>
+  </aside>
+</div>
+
+<footer>声浪 shenglang · kernel 127.0.0.1:8900 · S4 workbench</footer>
+
+<script>
+const API='http://127.0.0.1:8900';
+const $=s=>document.querySelector(s);
+const $$=s=>document.querySelectorAll(s);
+const VOICES=[
+  {id:'zh-CN-YunxiNeural',name:'云希 · 男声口播'},
+  {id:'zh-CN-YunjianNeural',name:'云健 · 浑厚男声'},
+  {id:'zh-CN-XiaoxiaoNeural',name:'晓晓 · 女声'},
+  {id:'zh-CN-YunyangNeural',name:'云扬 · 新闻男声'}];
+const STAGES=[{nm:'获取底板',from:0,to:28},{nm:'语音合成',from:28,to:68},{nm:'视频合成',from:68,to:100}];
+const dpr=window.devicePixelRatio||1;
+let mode='text',templates=[],tasks=[],activeId=null,selId=null,taskTimer=null;
+let ED={tid:null,segs:[],dur:0,peaks:null,cur:null,ops:[],raf:0};
+
+/* ====== 导航 ====== */
+$$('.nav a[data-s]').forEach(a=>a.onclick=()=>{
+  $$('.nav a[data-s]').forEach(x=>x.classList.toggle('on',x===a));
+  $$('.screen').forEach(s=>s.classList.remove('on'));
+  $('#scr-'+a.dataset.s).classList.add('on');
+  if(a.dataset.s==='works')renderWorksGrid();
+  if(a.dataset.s==='assets')renderAssets();
+});
+
+/* ====== 一键成片 ====== */
+$('#voice').innerHTML=VOICES.map(v=>`<option value="${v.id}">${v.name}</option>`).join('');
+$$('.tab').forEach(t=>t.onclick=()=>{
+  mode=t.dataset.mode;
+  $$('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  $('#textZone').style.display=mode==='text'?'':'none';
+  $('#linkZone').style.display=mode==='link'?'':'none';
+  gate();
+});
+$('#text').addEventListener('input',()=>{$('#count').textContent=$('#text').value.length+' 字';gate()});
+$('#url').addEventListener('input',gate);
+function gate(){
+  const ok=mode==='text'?$('#text').value.trim().length>0:/^https?:\/\//.test($('#url').value.trim());
+  $('#go').disabled=!ok;
+}
+function renderStages(t){
+  const p=t.progress||0;
+  $('#stg').innerHTML=STAGES.map((s,i)=>{
+    const cls=t.status==='done'?'done':(p>=s.to?'done':(p>=s.from?'run':''));
+    return `<div class="srow ${cls}"><span class="no">${i+1}</span><span class="nm">${s.nm}</span>
+      <span class="why">${cls==='run'?(t.note||''):(cls==='done'?'已完成':'待开始')}</span></div>`}).join('');
+  $('#fill').style.width=p+'%';
+  $('#pstate').textContent=(t.status||'').toUpperCase();
+  $('#note').textContent=t.note||'';
+}
+$('#go').onclick=async()=>{
+  $('#go').disabled=true;$('#go').textContent='提交中…';
+  try{
+    const body=mode==='text'
+      ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value}
+      :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value};
+    const r=await (await fetch(API+'/api/generate',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    activeId=r.task_id;selId=r.task_id;
+    $('#stgCard').style.display='';renderStages({status:'queued',progress:0,note:'排队中'});
+    startTaskPoll();loadList();
+  }catch(e){$('#note').textContent='提交失败: '+(e.message||'内核不可达')}
+  $('#go').textContent='生成视频';gate();
+};
+async function tickTask(){
+  if(!activeId)return;
+  try{
+    const t=await (await fetch(API+'/api/tasks/'+activeId)).json();
+    renderStages(t);
+    if(t.status==='done'||t.status==='error'){
+      clearInterval(taskTimer);taskTimer=null;activeId=null;loadList();
+      if(t.status==='done'){$('#note').textContent='完成 → 右侧作品轨可查看,「剪辑台」可继续精修'}
+    }
+  }catch(e){}
+}
+function startTaskPoll(){if(taskTimer)clearInterval(taskTimer);taskTimer=setInterval(tickTask,1500);tickTask()}
+
+/* ====== 数据加载 ====== */
+async function loadTemplates(){
+  try{
+    templates=await (await fetch(API+'/api/templates')).json();
+    $('#nTpl').textContent=templates.length+' 套';
+    $('#tplGrid').innerHTML=templates.map(t=>
+      `<div class="tcard" data-id="${t.id}">
+        <div class="tt">${t.title}</div><div class="td">${t.text.slice(0,64)}…</div>
+        <div class="tk">${t.id} · ${t.text.length} 字</div></div>`).join('');
+    $$('#tplGrid .tcard').forEach(c=>c.onclick=()=>{
+      $$('#tplGrid .tcard').forEach(x=>x.classList.remove('on'));c.classList.add('on');
+      const t=templates.find(x=>x.id===c.dataset.id);
+      $('#text').value=t.text;$('#count').textContent=t.text.length+' 字';gate();
+      $$('.nav a[data-s="gen"]').click();
+    });
+  }catch(e){}
+}
+async function loadHealth(){
+  try{const h=await (await fetch(API+'/api/health')).json();
+    $('#health').textContent='内核在线 · '+h.tasks+' 任务';$('#health').classList.remove('off');
+  }catch(e){$('#health').textContent='内核离线';$('#health').classList.add('off')}
+}
+async function loadList(){
+  try{
+    tasks=await (await fetch(API+'/api/tasks')).json();
+    renderList();
+    $('#nWorks2').textContent='共 '+tasks.length+' 条';
+    renderWorksGrid();
+  }catch(e){}
+}
+function fmtTime(ts){const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');
+  return `${d.getMonth()+1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`}
+function fmtS(x){const m=Math.floor(x/60),s=(x%60).toFixed(1);
+  return m>0?`${m}m${s.padStart(4,'0')}s`:`${s}s`}
+function renderList(){
+  $('#nworks').textContent=tasks.length;
+  if(!tasks.length){$('#list').innerHTML='<div class="empty2" style="padding:20px 6px">暂无作品<br>去「一键成片」开工</div>';return}
+  $('#list').innerHTML=tasks.map(t=>{
+    const st=t.status==='done'?'done':(t.status==='error'?'error':'running');
+    const stTxt=t.status==='done'?'完成':(t.status==='error'?'失败':(t.status==='queued'?'排队':'生成中'));
+    return `<div class="item${t.id===selId?' sel':''}" data-id="${t.id}">
+      <span class="id">${t.id}</span>
+      <span class="st ${st}"><i></i>${stTxt}</span></div>`}).join('');
+  $$('#list .item').forEach(i=>i.onclick=()=>selectTask(i.dataset.id));
+}
+function selectTask(id){
+  const t=tasks.find(x=>x.id===id);if(!t)return;
+  selId=id;renderList();
+  if(t.status==='done')loadEdit(id);
+  else{$$('.nav a[data-s="gen"]').click();$('#stgCard').style.display='';
+    renderStages(t);activeId=id;startTaskPoll()}
+}
+
+/* ====== 剪辑台 ====== */
+function parseSRT(txt){
+  const out=[];
+  for(const blk of txt.trim().split(/\n\s*\n/)){
+    const m=blk.match(/(\d+)\s+(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)\s*\n?([\s\S]*)/);
+    if(!m)continue;
+    const g=n=>+m[n];
+    out.push({i:+m[1],start:g(2)*3600+g(3)*60+g(4)+g(5)/1000,
+      end:g(6)*3600+g(7)*60+g(8)+g(9)/1000,text:m[10].trim().replace(/\n/g,' ')});
+  }
+  return out;
+}
+async function loadEdit(tid){
+  ED={tid,segs:[],dur:0,peaks:null,cur:null,ops:[],raf:0};
+  $('#editEmpty').style.display='none';$('#editBody').style.display='';
+  $('#editState').textContent='加载中';
+  const media=n=>API+'/api/media/'+tid+'/'+n;
+  try{
+    const [srtTxt,mp3Buf]=await Promise.all([
+      fetch(media('voice.srt')).then(r=>{if(!r.ok)throw new Error('srt 404');return r.text()}),
+      fetch(media('voice.mp3')).then(r=>{if(!r.ok)throw new Error('mp3 404');return r.arrayBuffer()})]);
+    ED.segs=parseSRT(srtTxt);
+    if(!ED.segs.length)throw new Error('srt 空');
+    const v=$('#video2');v.src=media('final.mp4');
+    await new Promise(res=>{v.onloadedmetadata=res;setTimeout(res,4000)});
+    ED.dur=Math.max(v.duration||0,ED.segs[ED.segs.length-1].end)||ED.segs[ED.segs.length-1].end;
+    try{
+      const AC=window.AudioContext||window.webkitAudioContext;
+      const actx=new AC();
+      const buf=await actx.decodeAudioData(mp3Buf);
+      const ch=buf.getChannelData(0);
+      const cv=$('#waveCv2');
+      const W=cv.clientWidth*dpr,H=cv.clientHeight*dpr;
+      cv.width=W;cv.height=H;
+      const N=Math.max(120,Math.floor(cv.clientWidth/3));
+      const peaks=new Float32Array(N);
+      const step=Math.floor(ch.length/N)||1;
+      for(let i=0;i<N;i++){let mx=0;
+        for(let j=i*step;j<Math.min((i+1)*step,ch.length);j+=Math.max(1,Math.floor(step/50))){
+          const q=Math.abs(ch[j]);if(q>mx)mx=q}
+        peaks[i]=mx}
+      ED.peaks={peaks,N};
+      drawWave2(1);
+      actx.close();
+    }catch(e){}
+    let rl='';
+    for(let k=0;k<=8;k++){const x=k/8*100;
+      rl+=`<i style="left:${x}%"></i><b style="left:${x}%">${fmtS(ED.dur*k/8)}</b>`}
+    $('#ruler2').innerHTML=rl;
+    $('#waveHit2').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();
+      v.currentTime=(e.clientX-r.left)/r.width*ED.dur};
+    v.ontimeupdate=syncEdit;
+    renderSegs();
+    $('#segInfo2').textContent=ED.segs.length+' 句 · '+fmtS(ED.dur);
+    $('#curDur').textContent=fmtS(ED.dur);$('#newDur').textContent=fmtS(ED.dur);
+    $('#editState').textContent='READY';
+  }catch(e){
+    $('#editEmpty').style.display='';$('#editBody').style.display='none';
+    $('#editEmpty').querySelector('.empty2').innerHTML='<b>数据加载失败</b>'+(e.message||e);
+  }
+}
+function drawWave2(progress){
+  const cv=document.getElementById('waveCv2');if(!cv||!ED.peaks)return;
+  const {peaks,N}=ED.peaks;
+  const ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height,mid=H/2;
+  ctx.clearRect(0,0,W,H);
+  const bw=W/N, upto=Math.floor(N*progress);
+  for(let i=0;i<N;i++){
+    ctx.fillStyle=i<upto?'#c2ef4e':'#362d59';
+    const h=Math.max(2*dpr,peaks[i]*mid*.92);
+    ctx.fillRect(i*bw+bw*.18,mid-h/2,bw*.64,h);
+  }
+}
+function syncEdit(){
+  const v=document.getElementById('video2');if(!v||!ED.dur)return;
+  const pct=v.currentTime/ED.dur*100;
+  const ph=document.getElementById('ph2');if(ph)ph.style.left=pct+'%';
+  drawWave2(v.currentTime/ED.dur);
+  const cur=ED.segs.find(s=>v.currentTime>=s.start&&v.currentTime<s.end);
+  const st=document.getElementById('subTxt2');
+  if(st){st.textContent=cur?cur.text:'';st.parentElement.style.display=cur?'':'none'}
+  $$('#segList .segrow').forEach(r=>r.classList.toggle('playing',cur&&+r.dataset.i===cur.i));
+}
+function renderSegs(){
+  const box=$('#segList');
+  box.innerHTML=ED.segs.map(s=>{
+    const cut=ED.ops.some(o=>o.op==='delete'&&o.segId===s.i);
+    return `<div class="segrow${cut?' cut':''}" data-i="${s.i}">
+      <span class="sn">${s.i}</span>
+      <div class="txt-wrap" style="min-width:0">
+        <div class="txt" id="txt-${s.i}">${s.text}</div>
+        <div class="tm">${fmtS(s.end-s.start)}</div>
+      </div>
+      <button class="tb" data-a="play" data-i="${s.i}" title="试听">▷</button>
+      <button class="tb" data-a="edit" data-i="${s.i}" title="改字">✎</button>
+      <button class="tb${cut?' cut':''}" data-a="del" data-i="${s.i}" title="删句">✕</button>
+    </div>`}).join('');
+  $$('#segList .tb').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.i, a=b.dataset.a;
+    if(a==='play'){const s=ED.segs.find(x=>x.i===i);
+      const v=$('#video2');v.currentTime=s.start;v.play().catch(()=>{})}
+    if(a==='edit'){const el=document.getElementById('txt-'+i);
+      el.contentEditable=true;el.focus();
+      el.onblur=()=>{
+        el.contentEditable=false;
+        const s=ED.segs.find(x=>x.i===i);
+        if(el.textContent.trim()&&el.textContent.trim()!==s.text){
+          markOp({op:'retext',segId:i,text:el.textContent.trim()});
+          s.text=el.textContent.trim();
+        }
+        updateDur();
+      };
+    }
+    if(a==='del'){toggleDel(i);updateDur()}
+  });
+}
+function markOp(op){
+  const k=ED.ops.findIndex(o=>o.op===op.op&&o.segId===op.segId);
+  if(k>=0)ED.ops[k]=op;else ED.ops.push(op);
+  refreshChg();
+}
+function refreshChg(){
+  $('#chgInfo').style.color='';
+  $('#chgInfo').textContent=ED.ops.length+' 处修改待重合成';
+  $('#chgInfo').style.display=ED.ops.length?'inline':'none';
+  $('#applyEdit').disabled=!ED.ops.length;
+}
+function toggleDel(i){
+  const k=ED.ops.findIndex(o=>o.op==='delete'&&o.segId===i);
+  if(k>=0){ED.ops.splice(k,1);refreshChg()}
+  else markOp({op:'delete',segId:i});
+  renderSegs();
+}
+function updateDur(){
+  const kept=ED.segs.filter(s=>!ED.ops.some(o=>o.op==='delete'&&o.segId===s.i));
+  const nd=kept.reduce((a,s)=>a+(s.end-s.start),0);
+  $('#newDur').textContent=fmtS(nd);
+  $('#segInfo2').textContent=kept.length+' 句 · '+fmtS(nd);
+}
+$('#resetEdit').onclick=()=>{ED.ops=[];renderSegs();updateDur();refreshChg()};
+$('#applyEdit').onclick=async()=>{
+  if(!ED.ops.length)return;
+  $('#applyEdit').disabled=true;$('#applyEdit').textContent='重合成中…';
+  try{
+    const r=await (await fetch(API+'/api/recompose',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({taskId:ED.tid,ops:ED.ops})})).json();
+    if(r.task_id){
+      selId=r.task_id;ED.ops=[];
+      pollRe(r.task_id);
+    }
+  }catch(e){$('#chgInfo').textContent='提交失败: '+e.message;$('#chgInfo').style.color='var(--pink)'}
+};
+async function pollRe(id){
+  const t=await (await fetch(API+'/api/tasks/'+id)).json();
+  $('#editState').textContent=(t.status||'').toUpperCase()+' · '+(t.note||'');
+  if(t.status==='done'){
+    $('#editState').textContent='DONE · 重合成完成';
+    await loadList();
+    loadEdit(id);
+    $('#applyEdit').textContent='重合成';
+  }else if(t.status==='error'){
+    $('#applyEdit').textContent='重合成';$('#applyEdit').disabled=false;
+    $('#chgInfo').textContent='失败: '+t.note;$('#chgInfo').style.color='var(--pink)';
+  }else setTimeout(()=>pollRe(id),1500);
+}
+
+/* ====== 素材库 / 作品库 ====== */
+function renderAssets(){
+  const done=tasks.filter(t=>t.status==='done');
+  $('#nAssets').textContent=done.length*3+' 项';
+  $('#assetGrid').innerHTML=done.map(t=>
+    `<div class="mcard">
+      <div class="mt">作品 ${t.id.slice(-6)}</div>
+      <div class="md">配音 mp3 · 字幕 srt · 成片 mp4</div>
+      <div class="mw">AUDIO <b>${fmtTime(t.created)}</b></div>
+      <div class="mw" style="margin-top:4px"><a href="${API+'/api/media/'+t.id+'/final.mp4'}" download
+        style="color:var(--lime);text-decoration:none">下载成片</a></div>
+    </div>`).join('')||'<div class="empty2"><b>暂无素材</b>先去生成一条</div>';
+}
+function renderWorksGrid(){
+  $('#worksGrid').innerHTML=tasks.map(t=>{
+    const st=t.status==='done'?'完成':(t.status==='error'?'失败':(t.status==='queued'?'排队':'生成中'));
+    return `<div class="mcard" data-id="${t.id}" style="cursor:pointer">
+      <div class="mt">${t.id}</div>
+      <div class="md">${fmtTime(t.created)} · ${st}${t.mode==='edit'?' · 重编辑':''}</div>
+      <div class="mw"><b>${t.note||''}</b></div>
+    </div>`}).join('');
+  $$('#worksGrid .mcard').forEach(c=>c.onclick=()=>{
+    const t=tasks.find(x=>x.id===c.dataset.id);
+    if(t&&t.status==='done'){$$('.nav a[data-s="edit"]').click();loadEdit(t.id)}
+  });
+}
+
+/* ====== 启动 ====== */
+loadTemplates();loadHealth();loadList();
+setInterval(()=>{loadHealth();loadList()},5000);
+</script>
+</body>
+</html>

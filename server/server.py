@@ -71,6 +71,10 @@ class GenReq(BaseModel):
 
 app = FastAPI(title="zhg-aigc demo")
 
+# 声浪改造 #1: 开发期跨源访问(前端跑在 8890,内核 8900)
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
 
 @app.get("/api/health")
 def health():
@@ -172,9 +176,15 @@ async def generate(req: GenReq):
 
 @app.get("/api/tasks")
 def list_tasks():
+    # 重启找回: outputs 目录里有 final.mp4 的目录即视为历史任务
+    if not TASKS and OUTDIR.exists():
+        for d in sorted(OUTDIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if d.is_dir() and (d / "final.mp4").exists() and d.name not in TASKS:
+                TASKS[d.name] = {"id": d.name, "mode": "text", "status": "done",
+                                 "progress": 100, "note": "完成(重启找回)", "created": d.stat().st_mtime,
+                                 "result": str(d / "final.mp4")}
     items = sorted(TASKS.values(), key=lambda t: t["created"], reverse=True)
-    return [{k: t.get(k) for k in ("id", "mode", "status", "progress", "note", "created", "result")}
-            for t in items]
+    return items
 
 
 @app.get("/api/tasks/{task_id}")
@@ -195,6 +205,130 @@ def media(task_id: str, name: str):
 
 
 from fastapi import UploadFile, File
+
+# ---- 剪辑台: 编辑指令 → 真重合成 ----
+class EditOp(BaseModel):
+    op: str                     # delete | reorder | retext | trim
+    segId: int
+    text: str | None = None
+    start: float | None = None
+    end: float | None = None
+
+class RecomposeReq(BaseModel):
+    taskId: str
+    ops: list[EditOp]
+
+import re as _re
+EDITLOG = ROOT / "outputs" / "editlog.jsonl"
+
+async def recompose_task(new_id: str, req: RecomposeReq):
+    tid = req.taskId
+    if tid not in TASKS:
+        raise HTTPException(404, "no such task")
+    src = OUTDIR / tid
+    srt = src / "voice.srt"
+    if not srt.exists():
+        _set(new_id, "error", 0, "该任务无 srt,无法重编辑")
+        return
+
+    # 1. 解析原句
+    segs = []
+    for blk in srt.read_text(encoding="utf-8").strip().split("\n\n"):
+        m = _re.match(r"(\d+)\s+(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)\s*\n?([\s\S]*)", blk)
+        if not m:
+            continue
+        segs.append({"i": int(m.group(1)),
+                     "start": int(m.group(2))*3600+int(m.group(3))*60+int(m.group(4))+int(m.group(5))/1000,
+                     "end": int(m.group(6))*3600+int(m.group(7))*60+int(m.group(8))+int(m.group(9))/1000,
+                     "text": m.group(10).strip()})
+
+    # 2. 应用编辑指令(事件流记录) — 先按原句集解析全部索引,再统一应用(避免先删后查错位)
+    events = []
+    try:
+        resolved = []
+        for op in req.ops:
+            idx = next((k for k, s in enumerate(segs) if s["i"] == op.segId), None)
+            if idx is None:
+                raise RuntimeError(f"segId {op.segId} 不存在")
+            resolved.append((idx, op))
+        # 同一 seg 多指令: delete 优先标记, 其余指令若目标已删则跳过
+        deleted = set()
+        for idx, op in sorted(resolved, key=lambda x: -x[0] if op.op == "delete" else x[0]):
+            if op.op == "delete":
+                deleted.add(segs[idx]["i"])
+        kept_ops = []
+        for idx, op in resolved:
+            if op.op != "delete" and op.segId in deleted:
+                continue  # 已删句上的 retext/trim 无意义,跳过
+            kept_ops.append((idx, op))
+        for idx, op in kept_ops:
+            before = dict(segs[idx])
+            if op.op == "delete":
+                segs[idx]["__del__"] = True
+            elif op.op == "reorder":
+                segs.insert(min(len(segs), int(op.text or 0)), segs.pop(idx))
+            elif op.op == "retext":
+                segs[idx]["text"] = op.text or ""
+            elif op.op == "trim":
+                if op.start is not None:
+                    segs[idx]["start"] = max(segs[idx]["start"], op.start)
+                if op.end is not None:
+                    segs[idx]["end"] = min(segs[idx]["end"], max(segs[idx]["start"], op.end))
+            else:
+                raise RuntimeError(f"未知 op {op.op}")
+            events.append({"op": op.op, "segId": op.segId, "before": {"start": round(before["start"], 2), "end": round(before["end"], 2), "text": before["text"][:30]}})
+        segs = [s for s in segs if not s.get("__del__")]
+    except RuntimeError as e:
+        _set(new_id, "error", 0, str(e)[:300])
+        return
+
+    if not segs:
+        _set(new_id, "error", 0, "全部句被删光,空工程")
+        return
+
+    # 3. 新任务目录 + 落盘 sentences.json → recompose.py → compose.py
+    work = OUTDIR / new_id
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        _set(new_id, "running", 10, f"应用 {len(req.ops)} 条编辑指令")
+        (work / "sentences.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
+        await _run([VENV_PY, str(PIPE / "recompose.py"), "--old", str(src),
+                    "--sentences", str(work / "sentences.json"), "--out", str(work)])
+        _set(new_id, "running", 60, "重新合成视频")
+        # 底板沿用原任务的源底板(未保底板路径,回退 BASE_VIDEO)
+        base_video = BASE_VIDEO
+        up = src / "base.mp4"
+        if not up.exists():
+            # 尝试用原 final 的首帧? 不,用默认底板最稳
+            pass
+        await _run([VENV_PY, str(PIPE / "compose.py"), "--video", str(base_video),
+                    "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
+                    "--out", str(work / "final.mp4")])
+        _set(new_id, "done", 100, "重合成完成", result=str(work / "final.mp4"))
+        # 事件流落盘(append-only)
+        EDITLOG.parent.mkdir(exist_ok=True)
+        with EDITLOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.time(), "task": tid, "new": new_id, "events": events}, ensure_ascii=False) + "\n")
+    except Exception as e:
+        _set(new_id, "error", 0, str(e)[:300])
+
+@app.post("/api/recompose")
+async def recompose(req: RecomposeReq):
+    if req.taskId not in TASKS:
+        # 重启找回兼容
+        d = OUTDIR / req.taskId
+        if d.exists() and (d / "voice.srt").exists():
+            TASKS[req.taskId] = {"id": req.taskId, "mode": "text", "status": "done",
+                                 "progress": 100, "note": "完成", "created": d.stat().st_mtime,
+                                 "result": str(d / "final.mp4")}
+        else:
+            raise HTTPException(404, "no such task")
+    new_id = "RE_" + time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
+    TASKS[new_id] = {"id": new_id, "mode": "edit", "status": "queued", "progress": 0,
+                     "note": "", "created": time.time()}
+    asyncio.create_task(recompose_task(new_id, req))
+    return {"task_id": new_id}
+
 
 @app.post("/api/upload")
 async def upload(file: UploadFile = File(...)):
