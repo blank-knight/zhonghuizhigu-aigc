@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>声浪 · 配色变体对比 V1/V2</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#08090a;font-family:'Inter','Microsoft YaHei',system-ui,sans-serif;font-size:14px;line-height:1.5;color:#f7f8f8}
+.mono{font-family:'Geist Mono','Microsoft YaHei',ui-monospace,Menlo,Consolas,monospace}
+
+/* ===== 对比页外壳 ===== */
+.compare{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+@media(max-width:1200px){.compare{grid-template-columns:1fr}}
+
+/* ===== V1 · Linear 血统(冷黑+青蓝) ===== */
+.v1{--bg:#08090a;--panel:#0f1011;--surface:rgba(255,255,255,.03);--surface2:rgba(255,255,255,.05);
+  --border:rgba(255,255,255,.08);--border-soft:rgba(255,255,255,.05);
+  --text:#f7f8f8;--text2:#d0d6e0;--muted:#949ba5;--faint:#7d8490;
+  --accent:#4cb3ff;--accent-dim:rgba(76,179,255,.14);
+  --ok:#27a644;--warn:#f5a623;--bad:#e58080;
+  background:var(--bg);display:flex;flex-direction:column;min-height:100vh;padding:0 0 40px;border-right:1px solid #16171a}
+.v1 .vtag{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.14em;color:#7d8490;text-transform:uppercase;
+  padding:12px 22px 0}
+
+/* ===== V2 · Warp 血统(暖黑+琥珀) ===== */
+.v2{--bg:#141210;--panel:#1b1916;--surface:rgba(250,249,246,.03);--surface2:rgba(250,249,246,.06);
+  --border:rgba(226,226,226,.14);--border-soft:rgba(226,226,226,.08);
+  --text:#faf9f6;--text2:#afaeac;--muted:#98948e;--faint:#8a8783;
+  --accent:#ff9e5e;--accent-dim:rgba(255,158,94,.12);
+  --ok:#8fbf7f;--warn:#e0a458;--bad:#d99082;
+  background:var(--bg);display:flex;flex-direction:column;min-height:100vh;padding:0 0 40px}
+.v2 .vtag{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.14em;color:#8a8783;text-transform:uppercase;
+  padding:12px 22px 0}
+
+/* ===== 共享结构(两案同一 DOM 形态, 各自变量驱动) ===== */
+.top{display:flex;align-items:center;justify-content:space-between;padding:14px 22px 12px;border-bottom:1px solid var(--border-soft)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .wave{display:flex;align-items:flex-end;gap:2.5px;height:17px}
+.brand .wave i{width:3px;background:var(--accent);border-radius:2px;animation:wv 1.2s ease-in-out infinite}
+.brand .wave i:nth-child(1){height:6px}.brand .wave i:nth-child(2){height:13px;animation-delay:.15s}
+.brand .wave i:nth-child(3){height:9px;animation-delay:.3s}.brand .wave i:nth-child(4){height:15px;animation-delay:.45s}
+.brand .wave i:nth-child(5){height:7px;animation-delay:.6s}
+@keyframes wv{50%{transform:scaleY(.4)}}
+.brand h1{font-size:19px;font-weight:600;letter-spacing:-.01em;color:var(--text)}
+.brand .kicker{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+.health{font-family:'Geist Mono',monospace;font-size:12px;color:var(--accent);border:1px solid var(--border);
+  border-radius:999px;padding:4px 12px;background:var(--surface)}
+
+.body{display:grid;grid-template-columns:64px minmax(0,1fr);gap:0;flex:1}
+.nav{display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid var(--border-soft)}
+.nav a{display:flex;align-items:center;justify-content:center;width:44px;height:36px;border-radius:6px;
+  color:var(--muted);font-size:12px;font-family:'Geist Mono',monospace;cursor:pointer;transition:.15s}
+.nav a:hover{color:var(--text);background:var(--surface2)}
+.nav a.on{color:var(--accent);background:var(--accent-dim)}
+
+.main{padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px}
+.card-h{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.card-h .k{font-family:'Geist Mono',monospace;font-size:11px;font-weight:500;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--faint)}
+.card-h h2{font-size:15px;font-weight:600;color:var(--text)}
+.card-h .n{margin-left:auto;font-family:'Geist Mono',monospace;font-size:12px;color:var(--muted)}
+
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tab{font-size:13px;font-weight:500;color:var(--muted);background:var(--surface);border:1px solid var(--border);
+  border-radius:7px;padding:7px 14px;cursor:pointer;transition:.15s}
+.tab.on{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+
+label.f{display:block;font-family:'Geist Mono',monospace;font-size:11px;font-weight:500;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+textarea{width:100%;background:var(--panel);color:var(--text2);border:1px solid var(--border);
+  border-radius:6px;padding:10px 12px;font-family:inherit;font-size:13.5px;line-height:1.6;
+  resize:vertical;min-height:96px;outline:none;transition:border-color .15s}
+textarea:focus{border-color:var(--accent)}
+textarea::placeholder{color:var(--muted)}
+.count{font-family:inherit;font-size:11px;color:var(--muted);text-align:right;margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{font-family:inherit;font-size:12px;color:var(--text2);background:transparent;
+  border:1px solid var(--border);border-radius:999px;padding:5px 12px;cursor:pointer;transition:.15s}
+.chip:hover{color:var(--accent);border-color:var(--accent)}
+.row{display:flex;gap:10px;align-items:center;margin-top:12px}
+select{background:var(--panel);color:var(--text2);border:1px solid var(--border);border-radius:6px;
+  padding:8px 11px;font-family:inherit;font-size:13px;outline:none;cursor:pointer}
+select option{background:var(--panel);color:var(--text)}
+.cta{display:block;width:100%;margin-top:14px;background:var(--accent);color:var(--bg);border:0;border-radius:8px;
+  padding:11px 0;font-size:14.5px;font-weight:600;cursor:pointer;transition:.15s;font-family:inherit}
+.cta:hover{filter:brightness(1.1)}
+.cta:disabled{background:var(--surface2);color:var(--faint);cursor:not-allowed}
+
+/* 阶段 */
+.stg{display:flex;flex-direction:column;gap:8px}
+.srow{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--border-soft);
+  border-radius:8px;background:var(--panel);opacity:.55;transition:.3s}
+.srow.run{opacity:1;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
+.srow.done{opacity:1}
+.srow .no{font-family:'Geist Mono',monospace;font-size:11px;font-weight:500;color:var(--muted);width:22px;height:22px;
+  border:1px solid var(--border);border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+.srow.run .no{color:var(--accent);border-color:var(--accent)}
+.srow .nm{font-size:13.5px;font-weight:500;color:var(--text2)}
+.srow .why{margin-left:auto;font-family:inherit;font-size:11px;color:var(--muted);
+  max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow.run .why{color:var(--accent)}
+.track{height:5px;background:var(--panel);border:1px solid var(--border-soft);border-radius:3px;overflow:hidden;margin-top:12px}
+.fill{height:100%;width:62%;background:var(--accent);transition:width .8s ease}
+
+/* 作品轨 */
+.wlist{display:flex;flex-direction:column;gap:4px}
+.witem{display:flex;align-items:center;gap:10px;padding:9px 10px;cursor:pointer;border-radius:6px;
+  border:1px solid transparent;transition:.15s}
+.witem:hover{background:var(--surface2)}
+.witem.sel{background:var(--accent-dim);border-color:var(--accent)}
+.witem .id{font-family:inherit;font-size:12px;color:var(--muted);flex:1;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.witem .st{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500}
+.witem .st i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.witem .st.done{color:var(--ok)} .witem .st.done i{background:var(--ok)}
+.witem .st.run{color:var(--accent)} .witem .st.run i{background:var(--accent);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+
+/* ===== AI 副驾(静态演示) ===== */
+.copilot{position:sticky;bottom:14px;margin:18px 20px 0;background:var(--panel);border:1px solid var(--accent);
+  border-radius:12px;box-shadow:0 0 0 3px var(--accent-dim),0 16px 40px rgba(0,0,0,.4);overflow:hidden}
+.cp-h{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border-soft)}
+.cp-h .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
+.cp-h .t{font-size:13px;font-weight:600;color:var(--text)}
+.cp-h .sub{font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted);margin-left:auto}
+.cp-body{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cp-user{align-self:flex-end;max-width:78%;background:var(--accent-dim);border:1px solid var(--accent);
+  color:var(--text);border-radius:12px 4px 12px 12px;padding:9px 13px;font-size:13px}
+.cp-ai{align-self:flex-start;max-width:92%;background:var(--surface);border:1px solid var(--border);
+  border-radius:4px 12px 12px 12px;padding:10px 13px;font-size:13px;color:var(--text2)}
+.cp-diff{border-top:1px solid var(--border-soft);border-bottom:1px solid var(--border-soft);
+  padding:10px 2px;font-family:'Geist Mono',monospace;font-size:12px;line-height:1.7}
+.cp-diff .del{color:var(--bad);text-decoration:line-through;opacity:.85}
+.cp-diff .add{color:var(--ok)}
+.cp-diff .dim{color:var(--muted)}
+.cp-acts{display:flex;gap:8px;align-items:center}
+.cp-btn{background:var(--accent);color:var(--bg);border:0;border-radius:7px;padding:8px 18px;font-size:13px;
+  font-weight:600;cursor:pointer;font-family:inherit}
+.cp-btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--border)}
+.cp-hint{font-family:'Geist Mono',monospace;font-size:11px;color:var(--faint);margin-left:auto}
+.cp-input{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--border-soft)}
+.cp-input input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  color:var(--text);padding:10px 12px;font-family:inherit;font-size:13px;outline:none}
+.cp-input input:focus{border-color:var(--accent)}
+.cp-input input::placeholder{color:var(--muted)}
+.cp-input .send{width:38px;height:38px;border-radius:8px;background:var(--accent);border:0;color:var(--bg);
+  cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+<div class="compare">
+
+  <!-- ================= V1 · 冷黑青蓝 (Linear) ================= -->
+  <div class="v1">
+    <div class="vtag">V1 · Linear 血统 · 冷黑 + 青蓝</div>
+    <header class="top">
+      <div class="brand">
+        <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+        <h1>声浪</h1>
+        <span class="kicker">AI Video Studio</span>
+      </div>
+      <span class="health">内核在线 · 12 任务</span>
+    </header>
+    <div class="body">
+      <nav class="nav">
+        <a class="on">01</a><a>02</a><a>03</a><a>04</a><a>05</a>
+      </nav>
+      <main class="main">
+        <section class="card">
+          <div class="card-h"><span class="k">Create</span><h2>一键成片</h2></div>
+          <div class="tabs">
+            <button class="tab on">文案直输</button>
+            <button class="tab">爆款链接</button>
+          </div>
+          <label class="f">Script / 口播文案</label>
+          <textarea>大家好。这两年 AI 改变了很多行业，短视频也不例外。以前做一条口播视频，要写文案、录音、剪辑、上字幕，至少半天功夫。现在呢？写好文案，剩下的交给 AI。配音、字幕、成片，全自动。</textarea>
+          <div class="count">118 字</div>
+          <div class="chips">
+            <button class="chip">t1 · 产品介绍</button>
+            <button class="chip">t2 · 行业观察</button>
+            <button class="chip">t3 · 获客话术</button>
+          </div>
+          <div class="row">
+            <select><option>云希 · 男声口播</option></select>
+            <span class="mono" style="font-size:11px;color:var(--faint)">edge-tts</span>
+          </div>
+          <button class="cta">生成视频</button>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><span class="k">Pipeline</span><h2>生成阶段</h2><span class="n">RUN</span></div>
+          <div class="stg">
+            <div class="srow done"><span class="no">1</span><span class="nm">获取底板</span><span class="why">已完成</span></div>
+            <div class="srow run"><span class="no">2</span><span class="nm">语音合成</span><span class="why">语音合成 + 字幕时间轴</span></div>
+            <div class="srow"><span class="no">3</span><span class="nm">视频合成</span><span class="why">待开始</span></div>
+          </div>
+          <div class="track"><div class="fill"></div></div>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><span class="k">Works</span><h2>作品轨</h2><span class="n">共 12 条</span></div>
+          <div class="wlist">
+            <div class="witem sel"><span class="id">20261206_201022_e3a1f2</span><span class="st run"><i></i>生成中</span></div>
+            <div class="witem"><span class="id">RE_20261206_154209</span><span class="st done"><i></i>完成</span></div>
+            <div class="witem"><span class="id">20261205_112235_58025f</span><span class="st done"><i></i>完成</span></div>
+          </div>
+        </section>
+
+        <!-- AI 副驾 -->
+        <div class="copilot">
+          <div class="cp-h">
+            <span class="dot"></span>
+            <span class="t">AI 副驾</span>
+            <span class="sub">copilot · 全局可用</span>
+          </div>
+          <div class="cp-body">
+            <div class="cp-user">第 3 句太啰嗦，删掉后半截</div>
+            <div class="cp-ai">识别为<strong>删除请求</strong>：目标第 3 句「以前做一条口播视频…」(5.8s)。
+              预计成片 260.9s → 255.1s，字幕轨同步缩短。</div>
+            <div class="cp-diff">
+              <span class="dim">句轨 #03</span><br>
+              <span class="del">- 至少半天功夫。要写文案、录音、剪辑</span><br>
+              <span class="add">+ 保留句首「以前做一条口播视频」(2.1s)</span>
+            </div>
+            <div class="cp-acts">
+              <button class="cp-btn">应用</button>
+              <button class="cp-btn ghost">撤销</button>
+              <span class="cp-hint">应用即入事件流 · 可随时回溯</span>
+            </div>
+          </div>
+          <div class="cp-input">
+            <input placeholder="说出你的修改意图…">
+            <button class="send">↑</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================= V2 · 暖黑琥珀 (Warp) ================= -->
+  <div class="v2">
+    <div class="vtag">V2 · Warp 血统 · 暖黑 + 琥珀</div>
+    <header class="top">
+      <div class="brand">
+        <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+        <h1>声浪</h1>
+        <span class="kicker">AI Video Studio</span>
+      </div>
+      <span class="health">内核在线 · 12 任务</span>
+    </header>
+    <div class="body">
+      <nav class="nav">
+        <a class="on">01</a><a>02</a><a>03</a><a>04</a><a>05</a>
+      </nav>
+      <main class="main">
+        <section class="card">
+          <div class="card-h"><span class="k">Create</span><h2>一键成片</h2></div>
+          <div class="tabs">
+            <button class="tab on">文案直输</button>
+            <button class="tab">爆款链接</button>
+          </div>
+          <label class="f">Script / 口播文案</label>
+          <textarea>大家好。这两年 AI 改变了很多行业，短视频也不例外。以前做一条口播视频，要写文案、录音、剪辑、上字幕，至少半天功夫。现在呢？写好文案，剩下的交给 AI。配音、字幕、成片，全自动。</textarea>
+          <div class="count">118 字</div>
+          <div class="chips">
+            <button class="chip">t1 · 产品介绍</button>
+            <button class="chip">t2 · 行业观察</button>
+            <button class="chip">t3 · 获客话术</button>
+          </div>
+          <div class="row">
+            <select><option>云希 · 男声口播</option></select>
+            <span class="mono" style="font-size:11px;color:var(--faint)">edge-tts</span>
+          </div>
+          <button class="cta">生成视频</button>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><span class="k">Pipeline</span><h2>生成阶段</h2><span class="n">RUN</span></div>
+          <div class="stg">
+            <div class="srow done"><span class="no">1</span><span class="nm">获取底板</span><span class="why">已完成</span></div>
+            <div class="srow run"><span class="no">2</span><span class="nm">语音合成</span><span class="why">语音合成 + 字幕时间轴</span></div>
+            <div class="srow"><span class="no">3</span><span class="nm">视频合成</span><span class="why">待开始</span></div>
+          </div>
+          <div class="track"><div class="fill"></div></div>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><span class="k">Works</span><h2>作品轨</h2><span class="n">共 12 条</span></div>
+          <div class="wlist">
+            <div class="witem sel"><span class="id">20261206_201022_e3a1f2</span><span class="st run"><i></i>生成中</span></div>
+            <div class="witem"><span class="id">RE_20261206_154209</span><span class="st done"><i></i>完成</span></div>
+            <div class="witem"><span class="id">20261205_112235_58025f</span><span class="st done"><i></i>完成</span></div>
+          </div>
+        </section>
+
+        <!-- AI 副驾 -->
+        <div class="copilot">
+          <div class="cp-h">
+            <span class="dot"></span>
+            <span class="t">AI 副驾</span>
+            <span class="sub">copilot · 全局可用</span>
+          </div>
+          <div class="cp-body">
+            <div class="cp-user">第 3 句太啰嗦，删掉后半截</div>
+            <div class="cp-ai">识别为<strong>删除请求</strong>：目标第 3 句「以前做一条口播视频…」(5.8s)。
+              预计成片 260.9s → 255.1s，字幕轨同步缩短。</div>
+            <div class="cp-diff">
+              <span class="dim">句轨 #03</span><br>
+              <span class="del">- 至少半天功夫。要写文案、录音、剪辑</span><br>
+              <span class="add">+ 保留句首「以前做一条口播视频」(2.1s)</span>
+            </div>
+            <div class="cp-acts">
+              <button class="cp-btn">应用</button>
+              <button class="cp-btn ghost">撤销</button>
+              <span class="cp-hint">应用即入事件流 · 可随时回溯</span>
+            </div>
+          </div>
+ <div class="cp-input">
+            <input placeholder="说出你的修改意图…">
+            <button class="send">↑</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
