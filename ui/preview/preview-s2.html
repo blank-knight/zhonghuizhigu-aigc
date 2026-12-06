@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中汇智谷 AIGC · 极简 S2</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff; --surface:#fafafa; --card:#ffffff;
+  --text:#171717; --text2:#4d4d4d; --text3:#666666; --ph:#808080;
+  --bshadow:rgba(0,0,0,.08) 0 0 0 1px; --ring-lt:rgb(235,235,235) 0 0 0 1px;
+  --lift:rgba(0,0,0,.04) 0 2px 2px;
+  --cardstack:rgba(0,0,0,.08) 0 0 0 1px,rgba(0,0,0,.04) 0 2px 2px,rgba(0,0,0,.04) 0 8px 8px -8px,#fafafa 0 0 0 1px;
+  --develop:#0a72ef; --preview:#de1d8d; --ship:#ff5b4f;
+  --link:#0072f5; --focus:hsla(212,100%,48%,1);
+  --badge-bg:#ebf5ff; --badge-tx:#0068d6;
+  --sans:'IBM Plex Sans','Microsoft YaHei',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:'Geist Mono','Microsoft YaHei',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.5}
+::selection{background:hsla(0,0%,95%,1)}
+
+/* ---------- 顶栏 ---------- */
+.top{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+  padding:14px 28px;box-shadow:var(--bshadow)}
+.top-in{max-width:1200px;margin:0 auto;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:baseline;gap:14px}
+.brand .mark{width:22px;height:22px;border-radius:6px;background:var(--text);align-self:center;
+  display:grid;place-items:center;color:#fff;font-family:var(--mono);font-size:11px;font-weight:500}
+.brand h1{font-size:18px;font-weight:600;letter-spacing:-.02em}
+.brand .sub{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--text3)}
+.health{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--badge-tx);
+  background:var(--badge-bg);border-radius:999px;padding:4px 12px}
+.health.off{color:#8a8a8a;background:#f5f5f5}
+
+/* ---------- 布局 ---------- */
+.wrap{max-width:1200px;margin:0 auto;padding:40px 28px 80px;display:grid;
+  grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:40px;align-items:start}
+.col{display:flex;flex-direction:column;gap:24px;min-width:0}
+@media (max-width:1080px){.wrap{grid-template-columns:1fr}}
+
+/* ---------- 卡(全阴影作边框, 无CSS border) ---------- */
+.card{background:var(--card);border-radius:8px;padding:24px;box-shadow:var(--cardstack)}
+.card-h{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
+.card-h .k{font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--text3)}
+.card-h h2{font-size:20px;font-weight:600;letter-spacing:-.05em}
+.card-h .n{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--text3)}
+
+/* ---------- 模式 ---------- */
+.tabs{display:flex;gap:0;width:fit-content;box-shadow:var(--ring-lt);border-radius:64px;padding:4px;margin-bottom:18px}
+.tab{font-family:var(--sans);font-size:14px;font-weight:500;color:var(--text2);
+  background:transparent;border:0;border-radius:999px;padding:8px 20px;cursor:pointer;transition:.15s}
+.tab:hover{color:var(--text)}
+.tab.on{background:var(--text);color:#fff}
+
+/* ---------- 输入 ---------- */
+label.f{display:block;font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--text3);margin-bottom:8px}
+textarea{width:100%;background:var(--bg);color:var(--text);box-shadow:var(--bshadow);
+  border:0;border-radius:8px;padding:12px 14px;font-family:var(--sans);font-size:14px;line-height:1.6;
+  resize:vertical;min-height:140px;outline:none;transition:.15s}
+textarea:focus,input:focus{outline:2px solid var(--focus);outline-offset:1px}
+input[type=text]{width:100%;background:var(--bg);color:var(--text);box-shadow:var(--bshadow);
+  border:0;border-radius:8px;padding:11px 14px;font-family:var(--sans);font-size:14px;outline:none}
+textarea::placeholder,input::placeholder{color:#6f6f6f}
+.count{font-family:var(--mono);font-size:12px;color:var(--text3);text-align:right;margin-top:6px}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--text2);
+  background:transparent;box-shadow:var(--ring-lt);border:0;border-radius:999px;
+  padding:6px 14px;cursor:pointer;transition:.15s}
+.chip:hover{color:var(--link);box-shadow:rgba(0,0,0,.08) 0 0 0 1px,rgba(0,0,0,.12) 0 1px 2px}
+
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+select{background:var(--bg);color:var(--text);box-shadow:var(--bshadow);border:0;border-radius:6px;
+  padding:9px 12px;font-family:var(--sans);font-size:13px;outline:none;cursor:pointer}
+select:focus{outline:2px solid var(--focus);outline-offset:1px}
+select option{background:#fff;color:#171717}
+
+.cta{display:block;width:100%;margin-top:20px;background:var(--text);color:#fff;
+  border:0;border-radius:6px;padding:12px 0;font-family:var(--sans);font-size:15px;font-weight:600;
+  cursor:pointer;transition:.15s}
+.cta:hover:not(:disabled){background:#333}
+.cta:disabled{background:#f5f5f5;color:#808080;cursor:not-allowed}
+
+/* ---------- 工作流管线(Vercel 招牌: 三步色标) ---------- */
+.flow{display:flex;gap:0;margin-bottom:18px}
+.step{flex:1;position:relative;padding-right:36px}
+.step:not(:last-child)::after{content:"";position:absolute;right:14px;top:9px;width:10px;height:10px;
+  border-right:1px solid #b8b8b8;border-top:1px solid #b8b8b8;transform:rotate(45deg)}
+.step .tag{font-family:var(--mono);font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.06em}
+.step .ttl{font-size:15px;font-weight:600;margin-top:2px;letter-spacing:-.01em}
+.step .dsc{font-size:13px;color:var(--text2);margin-top:2px}
+.step[data-st="0"] .tag{color:var(--develop)} .step[data-st="0"] .ttl{color:var(--text)}
+.step[data-st="1"] .tag{color:var(--preview)}
+.step[data-st="2"] .tag{color:#c13525}
+.step.act .dsc{color:var(--text);font-weight:500}
+.step.dim{opacity:.45}
+.step.dim .tag{color:var(--text3)!important}
+
+.track{height:6px;background:var(--surface);box-shadow:var(--ring-lt);border-radius:3px;overflow:hidden}
+.fill{height:100%;width:0%;background:var(--text);transition:width .8s ease}
+.note{font-size:13px;color:var(--text2);margin-top:12px;min-height:20px}
+.note.err{color:#c13525}
+
+.retry{display:none;margin-top:12px;background:var(--text);color:#fff;border:0;
+  border-radius:6px;padding:8px 18px;font-family:var(--sans);font-size:13px;font-weight:500;cursor:pointer}
+.retry:hover{background:#333}
+
+video{display:none;width:100%;max-height:420px;border-radius:12px 12px 0 0;background:#000;
+  box-shadow:var(--ring-lt);margin-top:16px}
+.dl{display:none;margin-top:12px;font-family:var(--mono);font-size:12px;font-weight:500;
+  color:var(--link);text-decoration:underline;text-underline-offset:3px}
+.dl:hover{color:var(--text)}
+
+/* ---------- 作品列表 ---------- */
+.list{display:flex;flex-direction:column}
+.item{display:flex;align-items:center;gap:12px;padding:12px 10px;cursor:pointer;
+  box-shadow:0 1px 0 0 rgba(0,0,0,.06);transition:background .15s}
+.item:hover{background:var(--surface)}
+.item.sel{background:var(--surface)}
+.item .id{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--text2);min-width:118px}
+.item .tm{font-family:var(--sans);font-size:13px;color:var(--text3)}
+.st{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500}
+.st i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.st.done{color:#0a7d34} .st.done i{background:#0a7d34}
+.st.error{color:#c13525} .st.error i{background:#c13525}
+.st.queued,.st.running{color:#a16d00} .st.queued i,.st.running i{background:#a16d00;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.empty{padding:30px 10px;text-align:center;color:var(--text3);font-size:13px}
+.errbox{display:none;padding:14px;box-shadow:var(--bshadow);border-radius:8px;
+  color:#c13525;font-size:13px;margin-bottom:14px}
+.errbox button{margin-top:8px;background:var(--text);color:#fff;border:0;border-radius:6px;
+  padding:7px 16px;font-size:13px;font-weight:500;cursor:pointer}
+
+footer{padding:24px 28px 48px;font-family:var(--mono);font-size:12px;color:var(--text3);
+  max-width:1200px;margin:0 auto;letter-spacing:.04em}
+</style>
+</head>
+
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <span class="mark">中</span>
+      <h1>中汇智谷 AIGC</h1>
+      <span class="sub">voice-video / pipeline</span>
+    </div>
+    <span class="health" id="health">连接中</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="col">
+    <section class="card">
+      <div class="card-h"><span class="k">Input</span><h2>内容输入</h2></div>
+      <div class="tabs">
+        <button class="tab on" data-mode="text">文案直输</button>
+        <button class="tab" data-mode="link">爆款链接</button>
+      </div>
+
+      <div id="textZone">
+        <label class="f">Script / 口播文案</label>
+        <textarea id="text" placeholder="粘贴或输入口播文案,或点击下方模板快速填入"></textarea>
+        <div class="count" id="count">0 字</div>
+        <div class="chips" id="chips"></div>
+      </div>
+
+      <div id="linkZone" style="display:none">
+        <label class="f">Douyin Share Url / 抖音分享链接</label>
+        <input type="text" id="url" placeholder="https://v.douyin.com/xxxxxx">
+      </div>
+
+      <div class="row">
+        <select id="voice" aria-label="配音音色"></select>
+        <span style="font-size:12px;color:var(--text3);font-family:var(--mono)">edge-tts · 4 voices</span>
+      </div>
+
+      <button class="cta" id="go" disabled>生成视频</button>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><span class="k">Pipeline</span><h2>生成进度</h2><span class="n" id="pstate">IDLE</span></div>
+      <div class="flow">
+        <div class="step" data-st="0" id="sg0"><div class="tag">01 Develop</div><div class="ttl">获取底板</div><div class="dsc">上传 / 链接 / 默认</div></div>
+        <div class="step" data-st="1" id="sg1"><div class="tag">02 Preview</div><div class="ttl">语音合成</div><div class="dsc">edge-tts + 字幕轴</div></div>
+        <div class="step" data-st="2" id="sg2"><div class="tag">03 Ship</div><div class="ttl">视频合成</div><div class="dsc">ffmpeg 烧录成片</div></div>
+      </div>
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <div class="note" id="note">等待任务</div>
+      <button class="retry" id="retry">返回重试</button>
+      <video id="video" controls preload="metadata"></video>
+      <a class="dl" id="dl" download="final.mp4">下载成片</a>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card" style="flex:1">
+      <div class="card-h"><span class="k">Works</span><h2>作品列表</h2><span class="n" id="nworks">共 0 条</span></div>
+      <div class="errbox" id="listErr">作品列表加载失败<button id="listRetry">重试</button></div>
+      <div class="list" id="list"></div>
+    </section>
+  </div>
+</div>
+
+<footer>zhg-aigc recovered · kernel 127.0.0.1:8900 · preview S2 / vercel</footer>
+
+<script>
+const API='http://127.0.0.1:8900';
+const $=s=>document.querySelector(s);
+const VOICES=[
+  {id:'zh-CN-YunxiNeural',name:'云希 · 男声口播'},
+  {id:'zh-CN-YunjianNeural',name:'云健 · 浑厚男声'},
+  {id:'zh-CN-XiaoxiaoNeural',name:'晓晓 · 女声'},
+  {id:'zh-CN-YunyangNeural',name:'云扬 · 新闻男声'}];
+let mode='text',templates=[],tasks=[],activeId=null,selId=null,taskTimer=null;
+
+$('#voice').innerHTML=VOICES.map(v=>`<option value="${v.id}">${v.name}</option>`).join('');
+
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  mode=t.dataset.mode;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  $('#textZone').style.display=mode==='text'?'':'none';
+  $('#linkZone').style.display=mode==='link'?'':'none';
+  gate();
+});
+
+$('#text').addEventListener('input',()=>{$('#count').textContent=$('#text').value.length+' 字';gate()});
+$('#url').addEventListener('input',gate);
+function gate(){
+  const ok=mode==='text'?$('#text').value.trim().length>0:/^https?:\/\//.test($('#url').value.trim());
+  $('#go').disabled=!ok;
+}
+
+async function loadTemplates(){
+  try{
+    templates=await (await fetch(API+'/api/templates')).json();
+    $('#chips').innerHTML=templates.map(t=>
+      `<button class="chip" data-id="${t.id}">${t.id} · ${t.title}</button>`).join('');
+    document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+      const t=templates.find(x=>x.id===c.dataset.id);
+      $('#text').value=t.text;$('#count').textContent=t.text.length+' 字';gate();
+    });
+  }catch(e){$('#chips').innerHTML='<span class="chip" style="cursor:default">模板加载失败</span>'}
+}
+
+async function loadHealth(){
+  try{const h=await (await fetch(API+'/api/health')).json();
+    $('#health').textContent='内核在线 · '+h.tasks+' 任务';$('#health').classList.remove('off');
+  }catch(e){$('#health').textContent='内核离线';$('#health').classList.add('off')}
+}
+async function loadList(){
+  try{
+    tasks=await (await fetch(API+'/api/tasks')).json();
+    $('#listErr').style.display='none';renderList();
+  }catch(e){$('#listErr').style.display='block';$('#list').innerHTML=''}
+}
+$('#listRetry').onclick=loadList;
+
+function fmtTime(ts){const d=new Date(ts*1000);
+  const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`}
+function renderList(){
+  $('#nworks').textContent='共 '+tasks.length+' 条';
+  if(!tasks.length){$('#list').innerHTML='<div class="empty">暂无作品 · 左侧生成第一条</div>';return}
+  $('#list').innerHTML=tasks.map(t=>{
+    const st=t.status==='done'?'done':(t.status==='error'?'error':'running');
+    const stTxt=t.status==='done'?'完成':(t.status==='error'?'失败':(t.status==='queued'?'排队':'生成中'));
+    return `<div class="item${t.id===selId?' sel':''}" data-id="${t.id}">
+      <span class="id">${t.id}</span><span class="tm">${fmtTime(t.created)}</span>
+      <span class="st ${st}"><i></i>${stTxt}</span></div>`}).join('');
+  document.querySelectorAll('.item').forEach(i=>i.onclick=()=>selectTask(i.dataset.id));
+}
+function selectTask(id){
+  const t=tasks.find(x=>x.id===id);if(!t)return;
+  selId=id;renderList();applyProgress(t);
+}
+
+function applyProgress(t){
+  if(!t){['sg0','sg1','sg2'].forEach(s=>{$('#'+s).className='step';$('#'+s).classList.add('dim')});
+    $('#fill').style.width='0%';$('#note').textContent='等待任务';$('#note').className='note';
+    $('#pstate').textContent='IDLE';$('#video').style.display='none';$('#dl').style.display='none';
+    $('#retry').style.display='none';return}
+  $('#pstate').textContent=(t.status||'').toUpperCase();
+  const p=t.progress||0;
+  const onIdx=t.status==='done'?3:(p<30?0:(p<68?1:2));
+  ['sg0','sg1','sg2'].forEach((s,i)=>{
+    const el=$('#'+s);el.className='step'+(i<onIdx?'':(i===onIdx&&t.status!=='error'?' act':' dim'))});
+  $('#fill').style.width=p+'%';
+  $('#note').textContent=t.note||'';$('#note').className='note'+(t.status==='error'?' err':'');
+  $('#retry').style.display=t.status==='error'?'inline-block':'none';
+  if(t.status==='done'){
+    const src=API+'/api/media/'+t.id+'/final.mp4';
+    $('#video').src=src;$('#video').style.display='block';
+    $('#dl').href=src;$('#dl').style.display='inline-block';
+  }else{$('#video').style.display='none';$('#dl').style.display='none'}
+}
+
+$('#go').onclick=async()=>{
+  $('#go').disabled=true;$('#go').textContent='提交中…';
+  try{
+    const body=mode==='text'
+      ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value}
+      :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value};
+    const r=await (await fetch(API+'/api/generate',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    activeId=r.task_id;selId=r.task_id;
+    startTaskPoll();loadList();
+  }catch(e){
+    $('#note').textContent='提交失败: '+(e.message||'内核不可达');$('#note').className='note err';
+    $('#retry').style.display='inline-block';
+  }
+  $('#go').textContent='生成视频';gate();
+};
+$('#retry').onclick=()=>{activeId=null;applyProgress(null)};
+
+async function tickTask(){
+  if(!activeId)return;
+  try{
+    const t=await (await fetch(API+'/api/tasks/'+activeId)).json();
+    applyProgress(t);loadListOnce();
+    if(t.status==='done'||t.status==='error'){clearInterval(taskTimer);taskTimer=null;activeId=null;loadList()}
+  }catch(e){}
+}
+function startTaskPoll(){if(taskTimer)clearInterval(taskTimer);taskTimer=setInterval(tickTask,1500);tickTask()}
+let lastList=0;
+function loadListOnce(){const now=Date.now();if(now-lastList>4000){lastList=now;loadList()}}
+
+loadTemplates();loadHealth();loadList();
+setInterval(()=>{loadHealth();loadList()},5000);
+</script>
+</body>
+</html>
