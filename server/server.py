@@ -186,15 +186,24 @@ async def generate(req: GenReq):
     return {"task_id": task_id}
 
 
-@app.get("/api/tasks")
-def list_tasks():
-    # 重启找回: outputs 目录里有 final.mp4 的目录即视为历史任务
-    if not TASKS and OUTDIR.exists():
+def _recover_tasks():
+    """重启找回: outputs 里有 final.mp4 的目录注册进 TASKS(启动时跑, 保证 media 路由可用)"""
+    if OUTDIR.exists():
         for d in sorted(OUTDIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if d.is_dir() and (d / "final.mp4").exists() and d.name not in TASKS:
                 TASKS[d.name] = {"id": d.name, "mode": "text", "status": "done",
                                  "progress": 100, "note": "完成(重启找回)", "created": d.stat().st_mtime,
                                  "result": str(d / "final.mp4")}
+
+
+@app.on_event("startup")
+def _startup_recover():
+    _recover_tasks()
+
+
+@app.get("/api/tasks")
+def list_tasks():
+    _recover_tasks()  # 兜底: startup 未触发(测试环境)时也保证找回
     items = sorted(TASKS.values(), key=lambda t: t["created"], reverse=True)
     return items
 
