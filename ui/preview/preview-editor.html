@@ -162,9 +162,23 @@ button{font-family:inherit}
 .prop textarea:focus{border-color:var(--accent)}
 
 /* ===== AI 副驾(编辑页常驻右下) ===== */
+
+/* AI 副驾: 默认收起圆钮, 唤起展开 */
+.cp-toggle{position:fixed;right:18px;bottom:18px;width:52px;height:52px;border-radius:50%;
+  background:var(--accent);color:var(--bg);border:0;cursor:pointer;z-index:31;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  box-shadow:0 0 0 4px rgba(76,179,255,.18),0 8px 24px rgba(0,0,0,.45);transition:.2s;font-family:inherit}
+.cp-toggle:hover{transform:scale(1.06)}
+.cp-toggle .ic{font-size:17px;line-height:1}
+.cp-toggle .lb{font-size:9.5px;font-weight:600;letter-spacing:.05em}
+.cp-toggle .badge{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;border-radius:9px;
+  background:var(--coral);color:#fff;font-size:10px;font-weight:600;display:flex;align-items:center;
+  justify-content:center;padding:0 4px;border:2px solid var(--bg)}
 .copilot{position:fixed;right:18px;bottom:18px;width:390px;max-width:calc(100vw - 36px);
   background:var(--panel);border:1px solid var(--accent);border-radius:13px;z-index:30;
-  box-shadow:0 0 0 3px rgba(76,179,255,.12),0 18px 50px rgba(0,0,0,.5);overflow:hidden}
+  box-shadow:0 0 0 3px rgba(76,179,255,.12),0 18px 50px rgba(0,0,0,.5);overflow:hidden;
+  display:none}
+.copilot.open{display:block}
 .cp-h{display:flex;align-items:center;gap:10px;padding:11px 15px;border-bottom:1px solid var(--border-soft)}
 .cp-h .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
 .cp-h .t{font-size:13.5px;font-weight:600}
@@ -324,7 +338,11 @@ button{font-family:inherit}
   </aside>
 </div>
 
-<!-- AI 副驾 -->
+<!-- AI 副驾(默认收起) -->
+<button class="cp-toggle" id="cpToggle" title="AI 副驾">
+  <span class="ic">A</span><span class="lb">副驾</span>
+  <span class="badge" id="cpBadge" style="display:none">1</span>
+</button>
 <div class="copilot" id="copilot">
   <div class="cp-h">
     <span class="dot"></span>
@@ -349,7 +367,7 @@ button{font-family:inherit}
     </div>
   </div>
   <div class="cp-input">
-    <input placeholder="告诉声浪你想怎么改…">
+    <input id="cpInput" placeholder="告诉声浪你想怎么改…">
     <button class="send">↑</button>
   </div>
 </div>
@@ -443,13 +461,17 @@ fetch(API+'/api/media/'+TASK+'/voice.srt').then(r=>r.text()).then(t=>{
     v.currentTime=(e.clientX-r.left)/r.width*dur;
   };
 
-  /* 副驾折叠 */
-  $('#cpFold').onclick=()=>{
-    const b=$('#cpBody'); const i=document.querySelector('.cp-input');
-    const hidden=b.style.display==='none';
-    b.style.display=hidden?'':'none'; i.style.display=hidden?'':'none';
-    $('#cpFold').textContent=hidden?'—':'+';
+  /* 副驾: 默认收起, 圆钮唤起 */
+  const badge=$('#cpBadge');
+  const setBadge=n=>{badge.style.display=n>0?'flex':'none';badge.textContent=n};
+  $('#cpToggle').onclick=()=>{
+    const cp=$('#copilot');
+    const opening=cp.classList.toggle('open');
+    if(opening){setBadge(0);$('#cpInput').focus()}
   };
+  $('#cpFold').onclick=()=>{$('#copilot').classList.remove('open')};
+  badge.style.display='flex';  /* 首次有演示对话, 亮1提示 */
+
 
   /* 选中第一句默认 */
   document.querySelector('.clip.sub').classList.add('sel');
