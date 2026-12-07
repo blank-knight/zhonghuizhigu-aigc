@@ -94,6 +94,14 @@ button{font-family:inherit}
 .tl-tools .lbl{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.12em;
   text-transform:uppercase;color:var(--faint)}
 .tl-tools .t{font-family:var(--mono);font-size:12px;color:var(--muted);margin-left:auto}
+.tl-tools .cpswitch{display:flex;align-items:center;gap:6px;margin-left:10px;padding:5px 12px;
+  border-radius:7px;background:var(--surface);border:1px solid var(--border-soft);cursor:pointer;
+  color:var(--muted);font-size:12.5px;font-weight:500;transition:.15s;user-select:none}
+.tl-tools .cpswitch:hover{color:var(--text);border-color:var(--border)}
+.tl-tools .cpswitch.on{color:var(--accent);border-color:rgba(76,179,255,.4);background:var(--accent-dim)}
+.tl-tools .cpswitch .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);transition:.15s}
+.tl-tools .cpswitch.on .dot{background:var(--accent)}
+body.cp-off .cp-toggle{display:none}
 .tl-tools .zoom{display:flex;gap:2px}
 .tl-tools .zoom button{width:26px;height:26px;border-radius:6px;background:var(--surface);
   border:1px solid var(--border-soft);color:var(--muted);cursor:pointer;font-family:var(--mono);font-size:13px}
@@ -184,7 +192,7 @@ button{font-family:inherit}
 .cp-h .t{font-size:13.5px;font-weight:600}
 .cp-h .sub{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto}
 .cp-h .fold{background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 4px}
-.cp-body{padding:12px 15px;display:flex;flex-direction:column;gap:9px;max-height:280px;overflow-y:auto}
+.cp-body{padding:12px 15px;display:flex;flex-direction:column;gap:9px;max-height:230px;overflow-y:auto}
 .cp-user{align-self:flex-end;max-width:80%;background:var(--accent-dim);border:1px solid rgba(76,179,255,.35);
   color:var(--text);border-radius:12px 4px 12px 12px;padding:8px 12px;font-size:13px}
 .cp-ai{align-self:flex-start;max-width:92%;background:var(--surface);border:1px solid var(--border);
@@ -273,6 +281,7 @@ button{font-family:inherit}
       <div class="tl-tools">
         <span class="lbl">时间线</span>
         <span class="t">字幕轨 16 · 模板层 3 · 素材 63</span>
+        <span class="cpswitch on" id="cpSwitch" title="AI 副驾:显示/隐藏"><span class="dot"></span>AI 副驾</span>
         <div class="zoom"><button>−</button><button>+</button></div>
       </div>
       <div class="tl-body" id="tlBody">
@@ -461,6 +470,13 @@ fetch(API+'/api/media/'+TASK+'/voice.srt').then(r=>r.text()).then(t=>{
     v.currentTime=(e.clientX-r.left)/r.width*dur;
   };
 
+  /* 副驾总开关: 时间线工具栏 */
+  document.body.classList.remove('cp-off');
+  $('#cpSwitch').onclick=()=>{
+    const on=$('#cpSwitch').classList.toggle('on');
+    document.body.classList.toggle('cp-off', !on);
+    if(!on)$('#copilot').classList.remove('open');  /* 隐藏时连带收起卡片 */
+  };
   /* 副驾: 默认收起, 圆钮唤起 */
   const badge=$('#cpBadge');
   const setBadge=n=>{badge.style.display=n>0?'flex':'none';badge.textContent=n};
