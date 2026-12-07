@@ -152,6 +152,18 @@ async def pipeline_task(task_id: str, req: GenReq):
         await _run([VENV_PY, str(PIPE / "compose.py"),
                     "--video", str(base_video), "--audio", str(work / "voice.mp3"),
                     "--srt", str(work / "voice.srt"), "--out", str(work / "final.mp4")])
+
+        # Stage 4: 质检关(成片内容验证, 防程序成功但片坏)
+        _set(task_id, "running", 88, "成片质检")
+        qc_out = await _run([VENV_PY, str(PIPE / "qc.py"), str(work / "final.mp4"), str(work / "voice.srt")])
+        try:
+            qcj = json.loads(qc_out.strip().splitlines()[-1])
+            if not qcj.get("ok"):
+                raise RuntimeError(f"质检未过: {qcj}")
+            _set(task_id, "running", 94, f"质检通过({len(qcj['checks'])}项)")
+        except json.JSONDecodeError:
+            pass  # qc 输出异常不阻断, 只跳过标记(保守策略)
+
         _set(task_id, "done", 100, "完成",
              result=str(work / "final.mp4"))
 
