@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>声浪 · AI 视频创作台</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="#" crossorigin>
+<!-- 字体本地化: 离线打包不依赖外网 (fonts.googleapis.com 已移除) -->
 <style>
 :root{
   --bg:#08090a; --bg-deep:#0f1011; --panel:#0f1011; --panel-2:rgba(255,255,255,.05);
@@ -379,35 +379,8 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
     </section>
 
     <!-- 02 剪辑台 -->
-    <section class="screen" id="scr-edit">
-      <div id="editEmpty" class="card">
-        <div class="empty2"><b>先选一条作品</b>右侧作品轨点任意作品,进入剪辑台<br>
-          支持删句、改字、调序、试听 —— 每次保存都会真实重新合成视频</div>
-      </div>
-      <div id="editBody" style="display:none">
-        <div class="card">
-          <div class="card-h"><span class="k">Timeline</span><h2>剪辑台</h2>
-            <span class="n" id="editState">—</span></div>
-          <div class="vidwrap">
-            <video id="video2" controls preload="metadata"></video>
-            <div class="subline"><span id="subTxt2"></span></div>
-          </div>
-          <div class="wavewrap" id="waveHit2"><canvas id="waveCv2"></canvas><div class="ph" id="ph2"></div></div>
-          <div class="ruler" id="ruler2"></div>
-        </div>
-        <div class="card">
-          <div class="card-h"><span class="k">Script</span><h2>句子脚本</h2>
-            <span class="n" id="segInfo2">0 句</span></div>
-          <div class="hint">点喇叭试听单句 · 点铅笔改字 · 点叉删句 · 点箭头上下移 · 改完点「重合成」产出新视频</div>
-          <div class="seglist" id="segList"></div>
-          <div class="editbar">
-            <button class="pbtn lime" id="applyEdit">重合成</button>
-            <button class="pbtn ghost" id="resetEdit">撤销全部修改</button>
-            <span class="mdur" id="durInfo">时长 <b id="curDur">—</b> → <b class="lime" id="newDur">—</b></span>
-            <span class="changes" id="chgInfo"></span>
-          </div>
-        </div>
-      </div>
+    <section class="screen" id="scr-edit" style="display:none">
+      <!-- 剪辑台已独立成 editor.html(Remotion 实时预览): 导航点击直接跳转 -->
     </section>
 
     <!-- 03 模板文案 -->
@@ -446,10 +419,10 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
   </aside>
 </div>
 
-<footer>声浪 shenglang · kernel 127.0.0.1:8900 · S4 workbench</footer>
+<footer>声浪 · 本机渲染引擎 · 每一处改动看得见、撤得回</footer>
 
 <script>
-const API='http://127.0.0.1:8900';
+const API='';
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
 const VOICES=[
@@ -464,6 +437,7 @@ let ED={tid:null,segs:[],dur:0,peaks:null,cur:null,ops:[],raf:0};
 
 /* ====== 导航 ====== */
 $$('.nav a[data-s]').forEach(a=>a.onclick=()=>{
+  if(a.dataset.s==='edit'){window.location.href='editor.html';return}
   $$('.nav a[data-s]').forEach(x=>x.classList.toggle('on',x===a));
   $$('.screen').forEach(s=>s.classList.remove('on'));
   $('#scr-'+a.dataset.s).classList.add('on');
@@ -572,178 +546,12 @@ function renderList(){
 function selectTask(id){
   const t=tasks.find(x=>x.id===id);if(!t)return;
   selId=id;renderList();
-  if(t.status==='done')loadEdit(id);
+  if(t.status==='done'){window.location.href='editor.html?task='+encodeURIComponent(id)}
   else{$$('.nav a[data-s="gen"]')[0].click();$('#stgCard').style.display='';
     renderStages(t);activeId=id;startTaskPoll()}
 }
 
-/* ====== 剪辑台 ====== */
-function parseSRT(txt){
-  const out=[];
-  for(const blk of txt.trim().split(/\n\s*\n/)){
-    const m=blk.match(/(\d+)\s+(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)\s*\n?([\s\S]*)/);
-    if(!m)continue;
-    const g=n=>+m[n];
-    out.push({i:+m[1],start:g(2)*3600+g(3)*60+g(4)+g(5)/1000,
-      end:g(6)*3600+g(7)*60+g(8)+g(9)/1000,text:m[10].trim().replace(/\n/g,' ')});
-  }
-  return out;
-}
-async function loadEdit(tid){
-  ED={tid,segs:[],dur:0,peaks:null,cur:null,ops:[],raf:0};
-  $('#editEmpty').style.display='none';$('#editBody').style.display='';
-  $('#editState').textContent='加载中';
-  const media=n=>API+'/api/media/'+tid+'/'+n;
-  try{
-    const [srtTxt,mp3Buf]=await Promise.all([
-      fetch(media('voice.srt')).then(r=>{if(!r.ok)throw new Error('srt 404');return r.text()}),
-      fetch(media('voice.mp3')).then(r=>{if(!r.ok)throw new Error('mp3 404');return r.arrayBuffer()})]);
-    ED.segs=parseSRT(srtTxt);
-    if(!ED.segs.length)throw new Error('srt 空');
-    const v=$('#video2');v.src=media('final.mp4');
-    await new Promise(res=>{v.onloadedmetadata=res;setTimeout(res,4000)});
-    ED.dur=Math.max(v.duration||0,ED.segs[ED.segs.length-1].end)||ED.segs[ED.segs.length-1].end;
-    try{
-      const AC=window.AudioContext||window.webkitAudioContext;
-      const actx=new AC();
-      const buf=await actx.decodeAudioData(mp3Buf);
-      const ch=buf.getChannelData(0);
-      const cv=$('#waveCv2');
-      const W=cv.clientWidth*dpr,H=cv.clientHeight*dpr;
-      cv.width=W;cv.height=H;
-      const N=Math.max(120,Math.floor(cv.clientWidth/3));
-      const peaks=new Float32Array(N);
-      const step=Math.floor(ch.length/N)||1;
-      for(let i=0;i<N;i++){let mx=0;
-        for(let j=i*step;j<Math.min((i+1)*step,ch.length);j+=Math.max(1,Math.floor(step/50))){
-          const q=Math.abs(ch[j]);if(q>mx)mx=q}
-        peaks[i]=mx}
-      ED.peaks={peaks,N};
-      drawWave2(1);
-      actx.close();
-    }catch(e){}
-    let rl='';
-    for(let k=0;k<=8;k++){const x=k/8*100;
-      rl+=`<i style="left:${x}%"></i><b style="left:${x}%">${fmtS(ED.dur*k/8)}</b>`}
-    $('#ruler2').innerHTML=rl;
-    $('#waveHit2').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();
-      v.currentTime=(e.clientX-r.left)/r.width*ED.dur};
-    v.ontimeupdate=syncEdit;
-    renderSegs();
-    $('#segInfo2').textContent=ED.segs.length+' 句 · '+fmtS(ED.dur);
-    $('#curDur').textContent=fmtS(ED.dur);$('#newDur').textContent=fmtS(ED.dur);
-    $('#editState').textContent='READY';
-  }catch(e){
-    $('#editEmpty').style.display='';$('#editBody').style.display='none';
-    $('#editEmpty').querySelector('.empty2').innerHTML='<b>数据加载失败</b>'+(e.message||e);
-  }
-}
-function drawWave2(progress){
-  const cv=document.getElementById('waveCv2');if(!cv||!ED.peaks)return;
-  const {peaks,N}=ED.peaks;
-  const ctx=cv.getContext('2d');
-  const W=cv.width,H=cv.height,mid=H/2;
-  ctx.clearRect(0,0,W,H);
-  const bw=W/N, upto=Math.floor(N*progress);
-  for(let i=0;i<N;i++){
-    ctx.fillStyle=i<upto?'#4cb3ff':'#2a2c30';
-    const h=Math.max(2*dpr,peaks[i]*mid*.92);
-    ctx.fillRect(i*bw+bw*.18,mid-h/2,bw*.64,h);
-  }
-}
-function syncEdit(){
-  const v=document.getElementById('video2');if(!v||!ED.dur)return;
-  const pct=v.currentTime/ED.dur*100;
-  const ph=document.getElementById('ph2');if(ph)ph.style.left=pct+'%';
-  drawWave2(v.currentTime/ED.dur);
-  const cur=ED.segs.find(s=>v.currentTime>=s.start&&v.currentTime<s.end);
-  const st=document.getElementById('subTxt2');
-  if(st){st.textContent=cur?cur.text:'';st.parentElement.style.display=cur?'':'none'}
-  $$('#segList .segrow').forEach(r=>r.classList.toggle('playing',cur&&+r.dataset.i===cur.i));
-}
-function renderSegs(){
-  const box=$('#segList');
-  box.innerHTML=ED.segs.map(s=>{
-    const cut=ED.ops.some(o=>o.op==='delete'&&o.segId===s.i);
-    return `<div class="segrow${cut?' cut':''}" data-i="${s.i}">
-      <span class="sn">${s.i}</span>
-      <div class="txt-wrap" style="min-width:0">
-        <div class="txt" id="txt-${s.i}">${s.text}</div>
-        <div class="tm">${fmtS(s.end-s.start)}</div>
-      </div>
-      <button class="tb" data-a="play" data-i="${s.i}" title="试听">P</button>
-      <button class="tb" data-a="edit" data-i="${s.i}" title="改字">E</button>
-      <button class="tb${cut?' cut':''}" data-a="del" data-i="${s.i}" title="删句">×</button>
-    </div>`}).join('');
-  $$('#segList .tb').forEach(b=>b.onclick=()=>{
-    const i=+b.dataset.i, a=b.dataset.a;
-    if(a==='play'){const s=ED.segs.find(x=>x.i===i);
-      const v=$('#video2');v.currentTime=s.start;v.play().catch(()=>{})}
-    if(a==='edit'){const el=document.getElementById('txt-'+i);
-      el.contentEditable=true;el.focus();
-      el.onblur=()=>{
-        el.contentEditable=false;
-        const s=ED.segs.find(x=>x.i===i);
-        if(el.textContent.trim()&&el.textContent.trim()!==s.text){
-          markOp({op:'retext',segId:i,text:el.textContent.trim()});
-          s.text=el.textContent.trim();
-        }
-        updateDur();
-      };
-    }
-    if(a==='del'){toggleDel(i);updateDur()}
-  });
-}
-function markOp(op){
-  const k=ED.ops.findIndex(o=>o.op===op.op&&o.segId===op.segId);
-  if(k>=0)ED.ops[k]=op;else ED.ops.push(op);
-  refreshChg();
-}
-function refreshChg(){
-  $('#chgInfo').style.color='';
-  $('#chgInfo').textContent=ED.ops.length+' 处修改待重合成';
-  $('#chgInfo').style.display=ED.ops.length?'inline':'none';
-  $('#applyEdit').disabled=!ED.ops.length;
-}
-function toggleDel(i){
-  const k=ED.ops.findIndex(o=>o.op==='delete'&&o.segId===i);
-  if(k>=0){ED.ops.splice(k,1);refreshChg()}
-  else markOp({op:'delete',segId:i});
-  renderSegs();
-}
-function updateDur(){
-  const kept=ED.segs.filter(s=>!ED.ops.some(o=>o.op==='delete'&&o.segId===s.i));
-  const nd=kept.reduce((a,s)=>a+(s.end-s.start),0);
-  $('#newDur').textContent=fmtS(nd);
-  $('#segInfo2').textContent=kept.length+' 句 · '+fmtS(nd);
-}
-$('#resetEdit').onclick=()=>{ED.ops=[];renderSegs();updateDur();refreshChg()};
-$('#applyEdit').onclick=async()=>{
-  if(!ED.ops.length)return;
-  $('#applyEdit').disabled=true;$('#applyEdit').textContent='重合成中…';
-  try{
-    const r=await (await fetch(API+'/api/recompose',{method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({taskId:ED.tid,ops:ED.ops})})).json();
-    if(r.task_id){
-      selId=r.task_id;ED.ops=[];
-      pollRe(r.task_id);
-    }
-  }catch(e){$('#chgInfo').textContent='提交失败: '+e.message;$('#chgInfo').style.color='var(--pink)'}
-};
-async function pollRe(id){
-  const t=await (await fetch(API+'/api/tasks/'+id)).json();
-  $('#editState').textContent=(t.status||'').toUpperCase()+' · '+(t.note||'');
-  if(t.status==='done'){
-    $('#editState').textContent='DONE · 重合成完成';
-    await loadList();
-    loadEdit(id);
-    $('#applyEdit').textContent='重合成';
-  }else if(t.status==='error'){
-    $('#applyEdit').textContent='重合成';$('#applyEdit').disabled=false;
-    $('#chgInfo').textContent='失败: '+t.note;$('#chgInfo').style.color='var(--pink)';
-  }else setTimeout(()=>pollRe(id),1500);
-}
+/* 剪辑台已独立为 editor.html; 旧内嵌剪辑 JS(loadEdit/renderSegs/pollRe 等)整体下线 */
 
 /* ====== 素材库 / 作品库 ====== */
 function renderAssets(){
@@ -768,7 +576,7 @@ function renderWorksGrid(){
     </div>`}).join('');
   $$('#worksGrid .mcard').forEach(c=>c.onclick=()=>{
     const t=tasks.find(x=>x.id===c.dataset.id);
-    if(t&&t.status==='done'){$$('.nav a[data-s="edit"]')[0].click();loadEdit(t.id)}
+    if(t&&t.status==='done'){window.location.href='editor.html?task='+encodeURIComponent(t.id)}
   });
 }
 

@@ -123,7 +123,7 @@ async def pipeline_task(task_id: str, req: GenReq):
         # Stage 1: 底板选择 — 上传底板 > 抖音下载 > 默认
         base_video = BASE_VIDEO
         if req.base_video and re.match(r"^[\w.-]+$", req.base_video):
-            up = ROOT / "uploads" / req.base_video
+            up = DATADIR / "uploads" / req.base_video
             if up.exists():
                 base_video = up
                 _set(task_id, "running", 5, "使用自定义底板")
@@ -240,7 +240,7 @@ class RecomposeReq(BaseModel):
     ops: list[EditOp]
 
 import re as _re
-EDITLOG = ROOT / "outputs" / "editlog.jsonl"
+EDITLOG = DATADIR / "outputs" / "editlog.jsonl"
 
 async def recompose_task(new_id: str, req: RecomposeReq):
     tid = req.taskId
@@ -345,6 +345,13 @@ def _load_key() -> str:
         v = os.environ.get(k, "")
         if v:
             return v
+    # 打包版: boot 注入 ZHG_KEY_FILE(key.txt 一行 KEY=xxx 或裸 key)
+    kf = os.environ.get("ZHG_KEY_FILE", "")
+    if kf and Path(kf).exists():
+        for line in Path(kf).read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                return line.partition("=")[2].strip() if line.lower().startswith(("glm_api_key", "zai_api_key")) else line
     envf = Path.home() / ".hermes" / ".env"
     if envf.exists():
         for line in envf.read_text().splitlines():
@@ -414,7 +421,7 @@ async def upload(file: UploadFile = File(...)):
     """上传自定义底板视频"""
     if not file.filename.lower().endswith((".mp4", ".mov", ".webm")):
         raise HTTPException(400, "仅支持 mp4/mov/webm")
-    updir = ROOT / "uploads"
+    updir = DATADIR / "uploads"
     updir.mkdir(exist_ok=True)
     safe = re.sub(r"[^\\w.-]", "_", file.filename or "video.mp4")
     name = f"{uuid.uuid4().hex[:8]}_{safe}"
