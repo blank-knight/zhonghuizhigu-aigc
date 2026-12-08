@@ -333,6 +333,64 @@ async def recompose_task(new_id: str, req: RecomposeReq):
     except Exception as e:
         _set(new_id, "error", 0, str(e)[:300])
 
+# ---- AI 副驾: 自然语言 → 编辑指令(密钥只在服务端) ----
+from pydantic import BaseModel as _BM
+class CopilotReq(_BM):
+    message: str
+    segs: list          # [{i, start, end, text}] 当前工程
+    dur: float
+
+def _load_key() -> str:
+    for k in ("ZAI_API_KEY", "GLM_API_KEY"):
+        v = os.environ.get(k, "")
+        if v:
+            return v
+    envf = Path.home() / ".hermes" / ".env"
+    if envf.exists():
+        for line in envf.read_text().splitlines():
+            if line.startswith(("GLM_API_KEY=", "ZAI_API_KEY=")):
+                cand = line.partition("=")[2].strip()
+                if cand:
+                    return cand
+    return ""
+
+SYSTEM = """你是视频字幕剪辑助手。把用户的话转换成编辑指令数组。
+可用指令(严格JSON):
+[{"op":"delete","segId":<句号>}] 删除整句
+[{"op":"reorder","segId":<句号>,"text":"<目标位置序号,从0开始>"}] 移动句子
+[{"op":"retext","segId":<句号>,"text":"<新文字>"}] 改写句子文字
+[{"op":"trim","segId":<句号>,"start":<秒>,"end":<秒>}] 修剪起止
+规则:
+- 只输出 {"ops":[...],"reply":"<一句话中文说明>"} 的严格JSON, 无其他文字
+- 指令基于用户原话+下面给出的句子列表; 句号用列表里的 i
+- 无法理解或不涉及编辑 → {"ops":[],"reply":"这句我没听懂要改什么,能再说具体点吗"}"""
+
+@app.post("/api/copilot")
+async def copilot(req: CopilotReq):
+    import urllib.request
+    key = _load_key()
+    if not key:
+        return {"ops": [], "reply": "内核未配置 LLM 密钥", "error": "no_key"}
+    segs_desc = json.dumps([{"i": s["i"], "text": s["text"], "dur": round(s["end"]-s["start"], 2)} for s in req.segs], ensure_ascii=False)
+    body = json.dumps({
+        "model": "glm-4-flash",
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": f"总时长 {round(req.dur,1)}s。句子列表: {segs_desc}\n\n用户: {req.message}"},
+        ],
+        "temperature": 0.1,
+    }).encode()
+    r = urllib.request.Request("https://open.bigmodel.cn/api/paas/v4/chat/completions",
+        data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    try:
+        resp = json.loads(urllib.request.urlopen(r, timeout=30).read())
+        raw = resp["choices"][0]["message"]["content"].strip()
+        raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        parsed = json.loads(raw)
+        return {"ops": parsed.get("ops", []), "reply": parsed.get("reply", "")}
+    except Exception as e:
+        return {"ops": [], "reply": f"LLM 解析失败: {str(e)[:120]}", "error": "llm"}
+
 @app.post("/api/recompose")
 async def recompose(req: RecomposeReq):
     if req.taskId not in TASKS:
