@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>*{margin:0;padding:0}canvas{display:block}</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<script>
+/* 声浪 motion 模板: 声浪波形·品牌
+ * 中央大标题 + 底部音频波形律动 + 细网格, 一切只由 t 驱动
+ */
+const P = (() => {
+  const def = { title: "声浪 · 让创作更简单", tagline: "AI 剪辑工作台",
+                accent: "#4cb3ff", bg: "#0a0f14", waveColor: "#4cb3ff" };
+  try {
+    const m = location.hash.match(/#params=(.*)$/);
+    if (m) return Object.assign(def, JSON.parse(decodeURIComponent(m[1])));
+  } catch (e) {}
+  return def;
+})();
+
+const c = document.getElementById("c"), x = c.getContext("2d");
+const EASE = t => 1 - Math.pow(1 - t, 3);
+const CLAMP = (v, a, b) => Math.min(b, Math.max(a, v));
+const FONT = '"Noto Sans SC","Microsoft YaHei",sans-serif';
+
+function wrapFit(text, maxW, baseSize, maxLines, weight) {
+  for (let size = baseSize; size >= 22; size -= 4) {
+    x.font = `${weight || ""} ${size}px ${FONT}`.trim();
+    const lines = []; let cur = "";
+    for (const ch of text) {
+      if (x.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch; }
+      else cur += ch;
+      if (lines.length >= maxLines) break;
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    if (lines.length <= maxLines) return { lines, size };
+  }
+  return { lines: [text.slice(0, 30) + "…"], size: 22 };
+}
+const TITLE = wrapFit(P.title || "", 560, 84, 3, "bold");
+
+window.film = {
+  duration: 8,
+  ready: true,
+  frame(t) {
+    x.fillStyle = P.bg; x.fillRect(0, 0, 720, 1280);
+
+    /* 细网格缓移(确定性) */
+    x.strokeStyle = "rgba(120,140,160,0.06)"; x.lineWidth = 1;
+    const off = (t * 8) % 48;
+    for (let gx = -48 + off; gx < 720; gx += 48) {
+      x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, 1280); x.stroke();
+    }
+    for (let gy = -48 + off; gy < 1280; gy += 48) {
+      x.beginPath(); x.moveTo(0, gy); x.lineTo(720, gy); x.stroke();
+    }
+
+    /* 中央标题 */
+    const inA = EASE(CLAMP(t / 0.8, 0, 1));
+    x.globalAlpha = inA; x.textAlign = "center";
+    const cy = 560 - 20 * inA;
+    TITLE.lines.forEach((ln, i) => {
+      x.font = `bold ${TITLE.size}px ${FONT}`; x.fillStyle = "#ffffff";
+      x.fillText(ln, 360, cy + i * (TITLE.size + 12));
+    });
+    /* 主色下划线 */
+    x.fillStyle = P.accent;
+    x.fillRect(360 - 46 * inA, cy + TITLE.lines.length * (TITLE.size + 12) + 14, 92 * inA, 5);
+
+    /* 底部声浪波形: 纯 t 驱动的多频正弦叠加 */
+    const wA = EASE(CLAMP((t - 0.5) / 0.6, 0, 1));
+    x.globalAlpha = wA;
+    const bars = 90, BW = 720 / bars;
+    for (let i = 0; i < bars; i++) {
+      const u = i / bars;
+      const amp = 0.5 + 0.5 * Math.sin(u * 3.14);                 // 两端低中间高的包络
+      const h = (24 + 108 * amp * (0.55 + 0.45 * Math.sin(t * 5 + u * 22 + Math.sin(u * 9 + t * 3) * 2))) * wA;
+      x.fillStyle = P.waveColor;
+      x.globalAlpha = 0.14 + 0.5 * amp;
+      x.fillRect(i * BW + 1, 1080 - h / 2, BW - 2, h);
+    }
+    x.globalAlpha = 1;
+
+    /* 底部标语 */
+    const gA = EASE(CLAMP((t - 0.9) / 0.6, 0, 1));
+    x.globalAlpha = gA; x.font = `30px ${FONT}`; x.fillStyle = "#9aa4b2";
+    x.fillText(P.tagline || "", 360, 1180);
+    x.globalAlpha = 1;
+  }
+};
+</script>
+</body>
+</html>

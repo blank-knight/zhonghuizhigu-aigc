@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "default": "声浪 · 让创作更简单",
+      "x-group": "文字",
+      "x-desc": "中央主标题"
+    },
+    "tagline": {
+      "type": "string",
+      "default": "AI 剪辑工作台",
+      "x-group": "文字",
+      "x-desc": "底部标语"
+    },
+    "accent": {
+      "type": "string",
+      "default": "#4cb3ff",
+      "x-group": "配色",
+      "x-desc": "主色"
+    },
+    "bg": {
+      "type": "string",
+      "default": "#0a0f14",
+      "x-group": "配色",
+      "x-desc": "背景"
+    },
+    "waveColor": {
+      "type": "string",
+      "default": "#4cb3ff",
+      "x-group": "配色",
+      "x-desc": "波形色"
+    }
+  }
+}

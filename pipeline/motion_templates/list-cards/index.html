@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>*{margin:0;padding:0}canvas{display:block}</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<script>
+/* 声浪 motion 模板: 要点列表·知识讲解
+ * 顶部小标题 + 三张要点卡依次浮现, 一切只由 t 驱动
+ */
+const P = (() => {
+  const def = { title: "三个理由", item1: "全自动", item2: "零门槛", item3: "一分钟",
+                accent: "#4cb3ff", bg: "#0b0c0e" };
+  try {
+    const m = location.hash.match(/#params=(.*)$/);
+    if (m) return Object.assign(def, JSON.parse(decodeURIComponent(m[1])));
+  } catch (e) {}
+  return def;
+})();
+
+const c = document.getElementById("c"), x = c.getContext("2d");
+const EASE = t => 1 - Math.pow(1 - t, 3);
+const CLAMP = (v, a, b) => Math.min(b, Math.max(a, v));
+const FONT = '"Noto Sans SC","Microsoft YaHei",sans-serif';
+
+const ITEMS = [P.item1, P.item2, P.item3].map(s => String(s || ""));
+
+window.film = {
+  duration: 8,
+  ready: true,
+  frame(t) {
+    x.fillStyle = P.bg; x.fillRect(0, 0, 720, 1280);
+
+    /* 顶部标题 */
+    const inA = EASE(CLAMP(t / 0.7, 0, 1));
+    x.globalAlpha = inA; x.textAlign = "left";
+    x.font = `bold 52px ${FONT}`; x.fillStyle = "#ffffff";
+    x.fillText(String(P.title || ""), 60, 140 - 12 * (1 - inA));
+    x.fillStyle = P.accent;
+    x.fillRect(60, 168, 120 * inA, 6);
+
+    /* 三张卡: 各自延迟浮现 + 序号徽章 + 长文自动缩字号 */
+    const cardY = 300, CH = 230, GAP = 36;
+    ITEMS.forEach((txt, i) => {
+      const a = EASE(CLAMP((t - 0.55 - i * 0.45) / 0.6, 0, 1));
+      if (a <= 0) return;
+      const yy = cardY + i * (CH + GAP) + 30 * (1 - a);
+      x.globalAlpha = a;
+      /* 卡体 */
+      x.fillStyle = "rgba(255,255,255,0.035)";
+      x.strokeStyle = "rgba(255,255,255,0.09)"; x.lineWidth = 2;
+      const rr = 18, X0 = 60, W0 = 600;
+      x.beginPath(); x.roundRect(X0, yy, W0, CH, rr); x.fill(); x.stroke();
+      /* 序号徽章 */
+      x.fillStyle = P.accent;
+      x.beginPath(); x.roundRect(X0 + 34, yy + 34, 56, 56, 14); x.fill();
+      x.font = `bold 30px ${FONT}`; x.fillStyle = "#08090a"; x.textAlign = "center";
+      x.fillText(String(i + 1), X0 + 62, yy + 72);
+      /* 要点文字: 自动缩字号 */
+      x.textAlign = "left"; x.fillStyle = "#ffffff";
+      let fs = 44;
+      while (fs > 22 && x.measureText(txt).width === 0) fs -= 4;   // 兜底
+      x.font = `bold ${fs}px ${FONT}`;
+      while (fs > 22 && x.measureText(txt).width > 470) { fs -= 4; x.font = `bold ${fs}px ${FONT}`; }
+      x.fillText(txt, X0 + 118, yy + CH / 2 + fs / 3);
+      /* 高亮角标 */
+      x.fillStyle = P.accent;
+      x.globalAlpha = a * (0.6 + 0.4 * Math.sin(t * 2 + i));       // 呼吸(确定性)
+      x.beginPath(); x.roundRect(X0 + W0 - 20, yy + 16, 8, CH - 32, 4); x.fill();
+      x.globalAlpha = a;
+    });
+
+    /* 底部提示行 */
+    const fA = EASE(CLAMP((t - 2.3) / 0.5, 0, 1));
+    x.globalAlpha = fA * 0.7; x.font = `26px ${FONT}`; x.fillStyle = "#9aa4b2";
+    x.textAlign = "center"; x.fillText("— 声浪 · 知识讲解模板 —", 360, 1190);
+    x.globalAlpha = 1;
+  }
+};
+</script>
+</body>
+</html>

@@ -246,7 +246,7 @@ video{display:block;width:100%;max-height:400px;background:#000}
 .steps3 .s3 .d{font-size:12.5px;color:var(--muted);margin-top:1px}
 .steps3 .arr{align-self:center;color:var(--faint);padding:0 6px;font-size:15px;flex:none}
 
-/* 模板墙(演示态) */
+/* 模板墙: .motion 动效模板(真渲染活预览) + 文案模板(纯CSS封面) */
 .tplwall{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .wcard{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;
   cursor:pointer;transition:.15s;position:relative}
@@ -265,6 +265,15 @@ video{display:block;width:100%;max-height:400px;background:#000}
 .wcard .use{margin-top:9px;width:100%;background:transparent;color:var(--accent);border:1px solid rgba(76,179,255,.35);
   border-radius:7px;padding:7px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
 .wcard .use:hover{background:var(--accent);color:var(--bg)}
+/* motion 卡: 缩放 iframe 活预览(720x1280 → 210x104 区域, 零裁切同比例) */
+.wcard.mcard .cover{background:#000}
+.wcard.mcard .mframe{position:absolute;left:50%;top:0;width:270px;height:480px;transform:translateX(-50%) scale(.43);
+  transform-origin:top center;border:0;pointer-events:none}
+.wcard.mcard .tag{position:absolute;left:8px;top:8px;font-family:var(--mono);font-size:10px;
+  color:var(--accent);background:rgba(8,9,10,.75);border:1px solid rgba(76,179,255,.3);
+  border-radius:4px;padding:1px 6px;z-index:2}
+.wcard.mcard.sel{border-color:var(--accent)}
+.wcard.mcard.sel .tag{background:var(--accent);color:var(--bg)}
 
 /* FAQ */
 .faq{display:flex;flex-direction:column;gap:0;border:1px solid var(--border-soft);border-radius:12px}
@@ -354,6 +363,10 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
         </div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
           <select id="voice"></select>
+          <select id="motionSel" style="flex:0 0 150px;background:var(--bg-deep);color:var(--text2);
+            border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:12.5px;font-family:inherit">
+            <option value="">画面: 默认底板</option>
+          </select>
           <span style="font-family:var(--mono);font-size:12px;color:var(--muted)">edge-tts</span>
         </div>
         <button class="cta" id="go" disabled>生成视频</button>
@@ -496,8 +509,8 @@ $('#go').onclick=async()=>{
   $('#go').disabled=true;$('#go').textContent='提交中…';
   try{
     const body=mode==='text'
-      ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value}
-      :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value};
+      ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value,motion_tpl:motionSel}
+      :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value,motion_tpl:motionSel};
     const r=await (await fetch(API+'/api/generate',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
     activeId=r.task_id;selId=r.task_id;
@@ -705,12 +718,41 @@ heroGo.onclick=()=>{
   $('#stgCard').scrollIntoView({behavior:'smooth',block:'center'});
 };
 
-/* ====== 模板墙(使用模板=真实文案起点; 封面为纯CSS视觉, 不依赖媒体文件) ====== */
+/* ====== 模板墙(文案模板=纯CSS封面 + motion 动效模板=iframe 真渲染活预览) ====== */
+let motionTpls=[];        // .motion 动效模板(服务端 /api/motion/templates)
+let motionSel='';         // 当前选中动效模板 id ('' = 默认底板)
+
+async function loadMotionTpls(){
+  try{
+    motionTpls=await (await fetch(API+'/api/motion/templates')).json();
+  }catch(e){motionTpls=[]}
+  const sel=document.getElementById('motionSel');
+  if(sel){
+    sel.innerHTML='<option value="">画面: 默认底板</option>'+
+      motionTpls.map(t=>`<option value="${t.id}">画面: ${t.title}</option>`).join('');
+  }
+  renderTplWall();
+}
+
 function renderTplWall(){
   const wall=document.getElementById('tplWall');
   if(!wall)return;
   const COVER_ART=['var(--accent)','var(--pink)','var(--text2)'];
-  wall.innerHTML=templates.map((t,ix)=>`
+  /* motion 卡: iframe 活预览(模板页自带 rAF 循环, 只演示不定稿) */
+  const mHtml=motionTpls.map((t,ix)=>`
+    <div class="wcard mcard ${motionSel===t.id?'sel':''}" data-mid="${t.id}">
+      <div class="cover">
+        <span class="tag">动效</span>
+        <iframe class="mframe" src="${API}/api/motion/preview/${t.id}" loading="lazy" title="${t.title}"></iframe>
+      </div>
+      <div class="info">
+        <div class="tt">${t.title}</div>
+        <div class="td">${(t.summary||'').slice(0,46)}…</div>
+        <button class="use">用作画面</button>
+      </div>
+    </div>`).join('');
+  /* 文案模板卡: 纯CSS 波形封面(不变) */
+  wall.innerHTML=mHtml+templates.map((t,ix)=>`
     <div class="wcard" data-id="${t.id}">
       <div class="cover" style="display:flex;align-items:flex-end;gap:3px;padding:14px 12px">
         ${[5,11,8,13,6,10,7,12].map((h,k)=>`<i style="flex:1;height:${h*3}px;background:${COVER_ART[ix%3]};opacity:${.35+k*.08};border-radius:1px"></i>`).join('')}
@@ -721,8 +763,20 @@ function renderTplWall(){
         <button class="use">使用模板</button>
       </div>
     </div>`).join('');
-  wall.querySelectorAll('.wcard').forEach(c=>{
-    c.onclick=()=>{   // 整卡可点(与"使用模板"等效)
+  /* motion 卡交互: 点击/按钮 → 选中为生成画面 */
+  wall.querySelectorAll('.mcard').forEach(c=>{
+    const pick=()=>{
+      const id=c.dataset.mid;
+      motionSel=(motionSel===id)?'':id;      // 再点一次取消
+      document.getElementById('motionSel').value=motionSel;
+      renderTplWall();
+    };
+    c.onclick=pick;
+    c.querySelector('.use').onclick=e=>{e.stopPropagation();pick()};
+  });
+  /* 文案模板卡交互(不变): 点击 → 文案入 hero */
+  wall.querySelectorAll('.wcard:not(.mcard)').forEach(c=>{
+    c.onclick=()=>{
       const t=templates.find(x=>x.id===c.dataset.id);
       if(!t)return;
       heroText.value=t.text;heroGate();
@@ -732,6 +786,7 @@ function renderTplWall(){
     c.querySelector('.use').onclick=e=>{
       e.stopPropagation();
       const t=templates.find(x=>x.id===c.dataset.id);
+      if(!t)return;
       heroText.value=t.text;heroGate();
       heroText.focus();
       heroText.scrollIntoView({behavior:'smooth',block:'center'});
@@ -739,11 +794,15 @@ function renderTplWall(){
   });
 }
 
+document.getElementById('motionSel').onchange=e=>{  // 下拉与模板墙双向同步
+  motionSel=e.target.value;renderTplWall();
+  if(motionSel)heroText.scrollIntoView({behavior:'smooth',block:'center'});
+};
 /* ====== FAQ 折叠 ====== */
 document.querySelectorAll('#faqBox .q').forEach(q=>q.onclick=()=>q.parentElement.classList.toggle('open'));
 
 /* ====== 启动 ====== */
-loadTemplates();loadHealth();loadList();
+loadTemplates();loadMotionTpls();loadHealth();loadList();
 setInterval(()=>{loadHealth();loadList()},5000);
 </script>
 </body>

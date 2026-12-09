@@ -1,0 +1,15 @@
+{
+  "format": "shenglang-motion-template/1",
+  "id": "focus-title",
+  "title": "大字标题·口播",
+  "category": "口播",
+  "version": "1.0.0",
+  "license": "MIT",
+  "runtime": "html-canvas/1",
+  "layout": { "width": 720, "height": 1280, "fps": 30 },
+  "params": "params.schema.json",
+  "guide": "guide.json",
+  "ai": {
+    "summary": "黑底大字标题开场+关键词高亮+呼吸粒子背景, 适合知识口播/产品介绍。文字自动换行自动缩字号。"
+  }
+}

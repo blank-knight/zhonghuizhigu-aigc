@@ -1,0 +1,15 @@
+{
+  "format": "shenglang-motion-template/1",
+  "id": "wave-brand",
+  "title": "声浪波形·品牌",
+  "category": "品牌宣传",
+  "version": "1.0.0",
+  "license": "MIT",
+  "runtime": "html-canvas/1",
+  "layout": { "width": 720, "height": 1280, "fps": 30 },
+  "params": "params.schema.json",
+  "guide": "guide.json",
+  "ai": {
+    "summary": "声浪品牌模板: 中央大标题+底部音频波形律动+细网格背景, 适合品牌宣传/开场卡。"
+  }
+}

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>*{margin:0;padding:0}canvas{display:block}</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<script>
+/* 声浪 motion 模板: 大字标题·口播
+ * 契约: window.film = { duration, ready, frame(t) }
+ * 帧确定性: 一切动画只依赖 t, 不碰 performance.now/Date/random
+ * 参数经 URL #params= 注入, 缺省回退 params.schema.json 默认值
+ */
+const P = (() => {
+  const def = { title: "声浪 AI 视频工作台", subtitle: "粘贴文案 一键成片",
+                accent: "#4cb3ff", bg: "#08090a", keywords: "一键成片" };
+  try {
+    const m = location.hash.match(/#params=(.*)$/);
+    if (m) return Object.assign(def, JSON.parse(decodeURIComponent(m[1])));
+  } catch (e) {}
+  return def;
+})();
+
+const c = document.getElementById("c"), x = c.getContext("2d");
+const EASE = t => 1 - Math.pow(1 - t, 3);            // easeOutCubic
+const CLAMP = (v, a, b) => Math.min(b, Math.max(a, v));
+const FONT = '"Noto Sans SC","Microsoft YaHei",sans-serif';
+
+function wrapFit(text, maxW, baseSize, maxLines, weight) {
+  /* 自动换行 + 溢出自动缩字号 */
+  for (let size = baseSize; size >= 22; size -= 4) {
+    x.font = `${weight || ""} ${size}px ${FONT}`.trim();
+    const lines = [];
+    let cur = "";
+    for (const ch of text) {                       // 中文逐字断行
+      if (x.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch; }
+      else cur += ch;
+      if (lines.length >= maxLines) break;
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    if (lines.length <= maxLines && (lines.length < maxLines || x.measureText(lines[lines.length - 1]).width <= maxW)) {
+      return { lines, size };
+    }
+  }
+  return { lines: [text.slice(0, 30) + "…"], size: 22 };
+}
+
+const TITLE = wrapFit(P.title || "", 560, 96, 3, "bold");
+const KEYWORD_SET = new Set((P.keywords || "").split(/[,，、\s]+/).filter(Boolean));
+
+window.film = {
+  duration: 8,
+  ready: true,
+  frame(t) {
+    /* 背景呼吸粒子: 只由 t 驱动 */
+    x.fillStyle = P.bg; x.fillRect(0, 0, 720, 1280);
+    for (let i = 0; i < 26; i++) {
+      const ph = (t * 0.12 + i * 0.618) % 1;
+      const yy = 1280 - ph * 1280;
+      const xx = (i * 197 + 61) % 720;
+      const rr = 2 + (i % 5);
+      x.globalAlpha = 0.05 + 0.16 * Math.sin(Math.PI * ph);
+      x.fillStyle = P.accent;
+      x.beginPath(); x.arc(xx, yy, rr, 0, 6.284); x.fill();
+    }
+    x.globalAlpha = 1;
+
+    /* 开场: 标题上移淡入 */
+    const inA = EASE(CLAMP(t / 0.9, 0, 1));
+    const cy = 520 - 26 * inA;
+    x.globalAlpha = inA;
+    x.textAlign = "center";
+    TITLE.lines.forEach((ln, i) => {
+      x.font = `bold ${TITLE.size}px ${FONT}`;
+      const yy = cy + i * (TITLE.size + 14);
+      if (KEYWORD_SET.size) {                      // 关键词逐字高亮
+        let cursor = 0;
+        for (const ch of ln) {
+          x.fillStyle = KEYWORD_SET.has(ch) ? P.accent : "#ffffff";
+          x.fillText(ch, 360 + (cursor - x.measureText(ln).width / 2), yy);
+          cursor += x.measureText(ch).width;
+        }
+      } else {
+        x.fillStyle = "#ffffff";
+        x.fillText(ln, 360, yy);
+      }
+    });
+
+    /* 副标题 */
+    const subA = EASE(CLAMP((t - 0.7) / 0.7, 0, 1));
+    x.globalAlpha = subA;
+    x.font = `34px ${FONT}`; x.fillStyle = "#9aa4b2";
+    x.fillText(P.subtitle || "", 360, cy + TITLE.lines.length * (TITLE.size + 14) + 64);
+
+    /* 底部进度条: 周期扫动 */
+    x.globalAlpha = 1;
+    const bar = 360 + 200 * Math.sin(t * 1.2);     // 确定性往返
+    const g = x.createLinearGradient(bar - 120, 0, bar + 120, 0);
+    g.addColorStop(0, "transparent"); g.addColorStop(1, P.accent + "88");
+    x.fillStyle = g;
+    x.fillRect(160, 1180, 400, 4);
+    x.fillStyle = P.accent;
+    x.fillRect(CLAMP(bar, 160, 560) - 22, 1174, 44, 8);
+  }
+};
+</script>
+</body>
+</html>

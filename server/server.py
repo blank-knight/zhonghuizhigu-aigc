@@ -13,6 +13,7 @@
   GET  /api/media/{path}        # 静态产物
 """
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -35,6 +36,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))   # pipeline/ 可直接 import (motion_render 等纯模块)
 PIPE = Path(os.environ.get("ZHG_PIPE", str(ROOT / "pipeline")))
 DATADIR = Path(os.environ.get("ZHG_ROOT", str(ROOT)))  # 打包版数据根(outputs/uploads 落这里)
 OUTDIR = DATADIR / "outputs"
@@ -67,6 +69,7 @@ class GenReq(BaseModel):
     url: str = ""
     voice: str = "zh-CN-YunxiNeural"
     base_video: str = ""  # 上传的自定义底板文件名(uploads/)
+    motion_tpl: str = ""  # .motion 模板 id (选了就渲染模板当底板, 优先级低于 base_video)
 
 
 app = FastAPI(title="zhg-aigc demo")
@@ -89,6 +92,122 @@ def health():
 @app.get("/api/templates")
 async def templates():
     return _templates_load()
+
+
+# ---- .motion 模板系统 (方案B, 2026-12-09) ----
+# 模板根: motion_templates/ 下每目录一套 (motion.json + params.schema.json + guide.json + index.html)
+MOTION_TPL_ROOT = Path(os.environ.get("ZHG_MOTION_TPL", str(PIPE / "motion_templates")))
+
+# 渲染产物缓存: DATADIR/motion_cache/<tpl_id>/<params_hash>.mp4 → 同参数直接复用, 不重渲染
+MOTION_CACHE = DATADIR / "motion_cache"
+
+
+def _motion_tpl_dir(tpl_id: str) -> Path | None:
+    """模板 id → 目录(防路径穿越: id 只许 [a-z0-9-])"""
+    if not re.match(r"^[a-z0-9][a-z0-9-]{0,63}$", tpl_id):
+        return None
+    d = MOTION_TPL_ROOT / tpl_id
+    if d.is_dir() and (d / "motion.json").exists():
+        return d
+    return None
+
+
+def _motion_list() -> list:
+    out = []
+    if MOTION_TPL_ROOT.is_dir():
+        for d in sorted(MOTION_TPL_ROOT.iterdir()):
+            if not d.is_dir():
+                continue
+            mj = d / "motion.json"
+            if not mj.exists():
+                continue
+            try:
+                meta = json.loads(mj.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            guide = {}
+            g = d / "guide.json"
+            if g.exists():
+                try:
+                    guide = json.loads(g.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            schema = {"properties": {}}
+            s = d / "params.schema.json"
+            if s.exists():
+                try:
+                    schema = json.loads(s.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            out.append({
+                "id": meta.get("id", d.name), "title": meta.get("title", d.name),
+                "category": meta.get("category", ""), "version": meta.get("version", ""),
+                "layout": meta.get("layout", {}), "summary": meta.get("ai", {}).get("summary", ""),
+                "firstReply": guide.get("firstReply", ""), "fit": guide.get("fit", {}),
+                "params": schema.get("properties", {}),
+            })
+    return out
+
+
+@app.get("/api/motion/templates")
+async def motion_templates():
+    return _motion_list()
+
+
+@app.get("/api/motion/preview/{tpl_id}")
+async def motion_preview(tpl_id: str):
+    """模板活预览: 直接服务模板 index.html (iframe 引用, 同源无跨域)"""
+    d = _motion_tpl_dir(tpl_id)
+    if not d:
+        raise HTTPException(404, "模板不存在")
+    return FileResponse(d / "index.html", media_type="text/html")
+
+
+@app.post("/api/motion/render")
+async def motion_render(req: dict):
+    """渲染模板 → 无声底板 mp4 (带缓存)。参数: {tpl, params, cycles}"""
+    tpl_id = str(req.get("tpl", ""))
+    d = _motion_tpl_dir(tpl_id)
+    if not d:
+        raise HTTPException(404, "模板不存在")
+    params = req.get("params") or {}
+    if not isinstance(params, dict):
+        params = {}
+    cycles = int(req.get("cycles", 1))
+    cycles = max(1, min(cycles, 3))
+
+    # 缓存键 = 模板id + 参数 + 循环数 (帧确定性 → 同参数产物必一致, 缓存绝对安全)
+    key = hashlib.md5(json.dumps([tpl_id, params, cycles], ensure_ascii=False,
+                                 sort_keys=True).encode()).hexdigest()
+    cache_dir = MOTION_CACHE / tpl_id
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    out = cache_dir / f"{key}.mp4"
+    if not out.exists():
+        # 子进程渲染(sync playwright 不能进 asyncio 循环; 与 tts/compose 同模式, 崩溃也只死子进程)
+        import tempfile
+        import shutil
+        with tempfile.TemporaryDirectory(prefix="motion_api_") as td:
+            tmp_out = Path(td) / "base.mp4"
+            args = [VENV_PY, str(PIPE / "motion_render.py"), "--template", str(d),
+                    "--out", str(tmp_out), "--cycles", str(cycles)]
+            if params:
+                args += ["--params", json.dumps(params, ensure_ascii=False)]
+            r = subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace", timeout=180)
+            if r.returncode != 0 or not tmp_out.exists():
+                raise HTTPException(500, f"模板渲染失败: {(r.stderr or r.stdout)[-300:]}")
+            shutil.move(str(tmp_out), str(out))
+    return {"ok": True, "tpl": tpl_id, "file": str(out), "url": f"/api/media/motion/{tpl_id}/{out.name}"}
+
+
+@app.get("/api/media/motion/{tpl_id}/{fname}")
+async def motion_media(tpl_id: str, fname: str):
+    """渲染产物下载(限缓存目录内, 防穿越)"""
+    if not re.match(r"^[a-f0-9]{32}\.mp4$", fname) or not _motion_tpl_dir(tpl_id):
+        raise HTTPException(404, "not found")
+    f = MOTION_CACHE / tpl_id / fname
+    if not f.exists():
+        raise HTTPException(404, "not found")
+    return FileResponse(str(f), media_type="video/mp4")
 
 
 # ---- 自定义模板(持久化: DATADIR/templates.json) ----
@@ -186,18 +305,80 @@ async def _run(cmd: list[str], cwd: Path | None = None, via_win: bool = False) -
     return text
 
 
+def _motion_auto_params(tpl_id: str, text: str) -> dict:
+    """从口播文案自动提取模板参数(零 LLM, 纯启发式):
+    - focus-title: 标题=第一句(≤20字), 关键词=数字/引号词
+    - list-cards: 三要点=前三句
+    - wave-brand: 标题=第一句
+    """
+    text = (text or "").strip()
+    # 分句: 按标点, 短于4字的碎片并入前句
+    raw = [s.strip() for s in re.split(r"[。！？!?\n]", text) if s.strip()]
+    sents = []
+    for s in raw:
+        if len(s) < 4 and sents:
+            sents[-1] += s
+        else:
+            sents.append(s)
+    if not sents:
+        sents = [text[:20] or "声浪"]
+
+    params: dict = {}
+    if tpl_id == "focus-title":
+        title = sents[0][:20]
+        params["title"] = title
+        params["subtitle"] = (sents[1][:12] + "…") if len(sents) > 1 else "一键成片"
+        # 关键词: 引号词 > 数字短语 > 无 (引号统一用 Unicode 转义, 避免源码里弯引号)
+        quoted = re.findall("[\u300c\u300e\u201c]([^\u300d\u300f\u201d]{2,6})[\u300d\u300f\u201d]", text)
+        if quoted:
+            params["keywords"] = ",".join(quoted[:4])
+        elif re.search(r"\d", text):
+            nums = re.findall(r"[\d一二三四五六七八九十百千万亿%％]+[^\s,，。]{0,4}", text)[:4]
+            params["keywords"] = ",".join(nums)
+    elif tpl_id == "list-cards":
+        if sents:
+            params["title"] = sents[0][:10]
+        for i, s in enumerate(sents[1:4], 1):
+            params[f"item{i}"] = s[:14]
+    elif tpl_id == "wave-brand":
+        params["title"] = sents[0][:16]
+        if len(sents) > 1:
+            params["tagline"] = sents[1][:16]
+    return params
+
+
 async def pipeline_task(task_id: str, req: GenReq):
     """全流程: (可选下载) → TTS → 合成 → 完成"""
     work = OUTDIR / task_id
     work.mkdir(parents=True, exist_ok=True)
     try:
-        # Stage 1: 底板选择 — 上传底板 > 抖音下载 > 默认
+        # Stage 1: 底板选择 — 上传底板 > 模板渲染 > 抖音下载 > 默认
         base_video = BASE_VIDEO
         if req.base_video and re.match(r"^[\w.-]+$", req.base_video):
             up = DATADIR / "uploads" / req.base_video
             if up.exists():
                 base_video = up
                 _set(task_id, "running", 5, "使用自定义底板")
+        elif req.motion_tpl:
+            # .motion 模板渲染: 智能参数提取(标题/关键词) → 帧确定性渲染 → 无声底板
+            _set(task_id, "running", 6, f"渲染动效模板 {req.motion_tpl}")
+            d = _motion_tpl_dir(req.motion_tpl)
+            if d:
+                params = _motion_auto_params(req.motion_tpl, req.text)
+                args = [VENV_PY, str(PIPE / "motion_render.py"), "--template", str(d),
+                        "--out", str(work / "base.mp4"), "--cycles", "1"]
+                if params:
+                    args += ["--params", json.dumps(params, ensure_ascii=False)]
+                proc = await asyncio.create_subprocess_exec(
+                    *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+                stdout, _ = await proc.communicate()
+                if proc.returncode == 0 and (work / "base.mp4").exists():
+                    base_video = work / "base.mp4"
+                    _set(task_id, "running", 22, "模板底板渲染完成")
+                else:
+                    _set(task_id, "running", 8, "模板渲染失败, 回退默认底板")
+            else:
+                _set(task_id, "running", 8, "模板不存在, 回退默认底板")
         elif req.mode == "link" and req.url:
             _set(task_id, "running", 5, f"下载参考视频 {req.url[:50]}")
             dl_out = str(work / "src")
@@ -399,12 +580,11 @@ async def recompose_task(new_id: str, req: RecomposeReq):
         await _run([VENV_PY, str(PIPE / "recompose.py"), "--old", str(src),
                     "--sentences", str(work / "sentences.json"), "--out", str(work)])
         _set(new_id, "running", 60, "重新合成视频")
-        # 底板沿用原任务的源底板(未保底板路径,回退 BASE_VIDEO)
+        # 底板沿用原任务的源底板: 模板渲染底板(base.mp4) > 上传底板复制 > 默认
         base_video = BASE_VIDEO
-        up = src / "base.mp4"
-        if not up.exists():
-            # 尝试用原 final 的首帧? 不,用默认底板最稳
-            pass
+        src_base = src / "base.mp4"
+        if src_base.exists():
+            base_video = src_base          # .motion 模板底板随任务保存, 编辑重合成不丢
         await _run([VENV_PY, str(PIPE / "compose.py"), "--video", str(base_video),
                     "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
                     "--out", str(work / "final.mp4")])

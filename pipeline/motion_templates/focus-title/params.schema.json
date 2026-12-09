@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "default": "声浪 AI 视频工作台",
+      "x-group": "文字",
+      "x-desc": "开场主标题, 自动换行"
+    },
+    "subtitle": {
+      "type": "string",
+      "default": "粘贴文案 一键成片",
+      "x-group": "文字",
+      "x-desc": "副标题"
+    },
+    "accent": {
+      "type": "string",
+      "default": "#4cb3ff",
+      "x-group": "配色",
+      "x-desc": "高亮色"
+    },
+    "bg": {
+      "type": "string",
+      "default": "#08090a",
+      "x-group": "配色",
+      "x-desc": "背景色"
+    },
+    "keywords": {
+      "type": "string",
+      "default": "一键成片",
+      "x-group": "文字",
+      "x-desc": "逗号分隔的高亮关键词"
+    }
+  }
+}

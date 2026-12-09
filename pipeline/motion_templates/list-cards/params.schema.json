@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "default": "三个理由",
+      "x-group": "文字",
+      "x-desc": "顶部小标题"
+    },
+    "item1": { "type": "string", "default": "全自动", "x-group": "文字", "x-desc": "要点一" },
+    "item2": { "type": "string", "default": "零门槛", "x-group": "文字", "x-desc": "要点二" },
+    "item3": { "type": "string", "default": "一分钟", "x-group": "文字", "x-desc": "要点三" },
+    "accent": {
+      "type": "string",
+      "default": "#4cb3ff",
+      "x-group": "配色",
+      "x-desc": "高亮色"
+    },
+    "bg": {
+      "type": "string",
+      "default": "#0b0c0e",
+      "x-group": "配色",
+      "x-desc": "背景色"
+    }
+  }
+}
