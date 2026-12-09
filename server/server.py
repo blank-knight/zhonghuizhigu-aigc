@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PIPE = Path(os.environ.get("ZHG_PIPE", str(ROOT / "pipeline")))
 DATADIR = Path(os.environ.get("ZHG_ROOT", str(ROOT)))  # 打包版数据根(outputs/uploads 落这里)
 OUTDIR = DATADIR / "outputs"
-OUTDIR.mkdir(exist_ok=True)
+OUTDIR.mkdir(parents=True, exist_ok=True)  # parents=True: 打包态数据目录首次可能不存在
 
 # 环境自适应: 打包版(Windows)通过 ZHG_* 注入一切路径; WSL 开发模式用默认值
 IS_WIN = sys.platform == "win32"
@@ -76,9 +76,14 @@ from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
+APP_NAME = "shenglang"
+APP_VER = "1.0.0"
+
+
 @app.get("/api/health")
 def health():
-    return {"ok": True, "tasks": len(TASKS)}
+    # 应用指纹: 壳端校验 app 字段, 防端口被其他同名端口服务(如旧中汇智谷内核)劫持后误判健康
+    return {"ok": True, "app": APP_NAME, "ver": APP_VER, "tasks": len(TASKS)}
 
 
 @app.get("/api/templates")
@@ -274,7 +279,8 @@ async def recompose_task(new_id: str, req: RecomposeReq):
             resolved.append((idx, op))
         # 同一 seg 多指令: delete 优先标记, 其余指令若目标已删则跳过
         deleted = set()
-        for idx, op in sorted(resolved, key=lambda x: -x[0] if op.op == "delete" else x[0]):
+        # 排序键用 x[1].op(逐项自己的op), 不得引用外层泄漏的 op 变量
+        for idx, op in sorted(resolved, key=lambda x: -x[0] if x[1].op == "delete" else x[0]):
             if op.op == "delete":
                 deleted.add(segs[idx]["i"])
         kept_ops = []
@@ -345,13 +351,16 @@ def _load_key() -> str:
         v = os.environ.get(k, "")
         if v:
             return v
-    # 打包版: boot 注入 ZHG_KEY_FILE(key.txt 一行 KEY=xxx 或裸 key)
+    # 打包版: boot 注入 ZHG_KEY_FILE(key.txt 一行 KEY=xxx / GLM_API_KEY=xxx / 裸 key 均可)
     kf = os.environ.get("ZHG_KEY_FILE", "")
     if kf and Path(kf).exists():
         for line in Path(kf).read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
-                return line.partition("=")[2].strip() if line.lower().startswith(("glm_api_key", "zai_api_key")) else line
+                # KEY=name=value / key_name=value → 取最后一段; 裸 key → 整行
+                if "=" in line and len(line.split("=")) >= 2:
+                    return line.split("=")[-1].strip() or line
+                return line
     envf = Path.home() / ".hermes" / ".env"
     if envf.exists():
         for line in envf.read_text().splitlines():
