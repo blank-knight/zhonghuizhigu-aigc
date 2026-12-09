@@ -599,15 +599,15 @@ heroGo.onclick=()=>{
   $('#stgCard').scrollIntoView({behavior:'smooth',block:'center'});
 };
 
-/* ====== 模板墙(演示=真实成片) ====== */
+/* ====== 模板墙(使用模板=真实文案起点; 封面为纯CSS视觉, 不依赖媒体文件) ====== */
 function renderTplWall(){
   const wall=document.getElementById('tplWall');
   if(!wall)return;
-  wall.innerHTML=templates.map(t=>`
+  const COVER_ART=['var(--accent)','var(--pink)','var(--text2)'];
+  wall.innerHTML=templates.map((t,ix)=>`
     <div class="wcard" data-id="${t.id}">
-      <div class="cover">
-        <video src="${API+'/api/media/20261205_112235_58025f/final.mp4'}" preload="metadata" muted></video>
-        <span class="play">DEMO</span>
+      <div class="cover" style="display:flex;align-items:flex-end;gap:3px;padding:14px 12px">
+        ${[5,11,8,13,6,10,7,12].map((h,k)=>`<i style="flex:1;height:${h*3}px;background:${COVER_ART[ix%3]};opacity:${.35+k*.08};border-radius:1px"></i>`).join('')}
       </div>
       <div class="info">
         <div class="tt">${t.title}</div>
@@ -616,9 +616,12 @@ function renderTplWall(){
       </div>
     </div>`).join('');
   wall.querySelectorAll('.wcard').forEach(c=>{
-    c.querySelector('.cover video').onclick=()=>{
-      const v=c.querySelector('video');
-      if(v.paused){v.play();v.controls=true}else{v.pause()}
+    c.onclick=()=>{   // 整卡可点(与"使用模板"等效)
+      const t=templates.find(x=>x.id===c.dataset.id);
+      if(!t)return;
+      heroText.value=t.text;heroGate();
+      heroText.focus();
+      heroText.scrollIntoView({behavior:'smooth',block:'center'});
     };
     c.querySelector('.use').onclick=e=>{
       e.stopPropagation();
