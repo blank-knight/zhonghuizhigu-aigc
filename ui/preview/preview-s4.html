@@ -763,13 +763,15 @@ function renderTplWall(){
         <button class="use">使用模板</button>
       </div>
     </div>`).join('');
-  /* motion 卡交互: 点击/按钮 → 选中为生成画面 */
+  /* motion 卡交互: 点击/按钮 → 选中为生成画面(不重渲整墙, 防iframe闪黑) */
   wall.querySelectorAll('.mcard').forEach(c=>{
     const pick=()=>{
       const id=c.dataset.mid;
       motionSel=(motionSel===id)?'':id;      // 再点一次取消
-      document.getElementById('motionSel').value=motionSel;
-      renderTplWall();
+      syncMotionSel();
+      if(motionSel){
+        toast(`已选为画面：${(motionTpls.find(t=>t.id===motionSel)||{}).title||motionSel}，填好文案点「生成视频」`);
+      }
     };
     c.onclick=pick;
     c.querySelector('.use').onclick=e=>{e.stopPropagation();pick()};
@@ -795,9 +797,35 @@ function renderTplWall(){
 }
 
 document.getElementById('motionSel').onchange=e=>{  // 下拉与模板墙双向同步
-  motionSel=e.target.value;renderTplWall();
+  motionSel=e.target.value;syncMotionSel();
   if(motionSel)heroText.scrollIntoView({behavior:'smooth',block:'center'});
 };
+
+function syncMotionSel(){
+  /* 同步选中态: 下拉值 + 卡片 sel 类, 不重渲模板墙(iframe 活预览不闪黑) */
+  const sel=document.getElementById('motionSel');
+  if(sel)sel.value=motionSel;
+  document.querySelectorAll('.wcard.mcard').forEach(c=>{
+    c.classList.toggle('sel', c.dataset.mid===motionSel);
+    const btn=c.querySelector('.use');
+    if(btn)btn.textContent=(c.dataset.mid===motionSel)?'已选 · 再点取消':'用作画面';
+  });
+}
+
+function toast(msg){
+  /* 轻提示条(替代弹窗): 3s 自动消失, 同一时间只一条 */
+  let t=document.getElementById('__toast');
+  if(!t){
+    t=document.createElement('div');t.id='__toast';
+    t.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:999;'+
+      'background:rgba(15,16,17,.92);border:1px solid rgba(76,179,255,.4);color:#d0d6e0;'+
+      'font-size:13px;padding:9px 18px;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.4);'+
+      'opacity:0;transition:opacity .18s;pointer-events:none;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    document.body.appendChild(t);
+  }
+  t.textContent=msg;t.style.opacity='1';
+  clearTimeout(t.__tm);t.__tm=setTimeout(()=>{t.style.opacity='0'},3000);
+}
 /* ====== FAQ 折叠 ====== */
 document.querySelectorAll('#faqBox .q').forEach(q=>q.onclick=()=>q.parentElement.classList.toggle('open'));
 
