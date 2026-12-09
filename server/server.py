@@ -70,6 +70,7 @@ class GenReq(BaseModel):
     voice: str = "zh-CN-YunxiNeural"
     base_video: str = ""  # 上传的自定义底板文件名(uploads/)
     motion_tpl: str = ""  # .motion 模板 id (选了就渲染模板当底板, 优先级低于 base_video)
+    audio: dict | None = None   # 多轨音频工程: {bgm:{file,volume,offset}|null, sfx:[{file,at,volume}]}
 
 
 app = FastAPI(title="zhg-aigc demo")
@@ -399,11 +400,19 @@ async def pipeline_task(task_id: str, req: GenReq):
                     "--voice", req.voice])
         _set(task_id, "running", 65, "TTS 完成")
 
-        # Stage 3: 合成
+        # Stage 3: 合成(音轨工程: 请求带的 audio 落盘 task 目录, compose amix 混音)
         _set(task_id, "running", 70, "ffmpeg 合成成片")
-        await _run([VENV_PY, str(PIPE / "compose.py"),
+        audio_proj = None
+        if req.audio is not None:
+            audio_proj = _audio_normalize(req.audio)
+            if audio_proj["bgm"] or audio_proj["sfx"]:
+                (work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
+        compose_cmd = [VENV_PY, str(PIPE / "compose.py"),
                     "--video", str(base_video), "--audio", str(work / "voice.mp3"),
-                    "--srt", str(work / "voice.srt"), "--out", str(work / "final.mp4")])
+                    "--srt", str(work / "voice.srt"), "--out", str(work / "final.mp4")]
+        if audio_proj and (audio_proj["bgm"] or audio_proj["sfx"]):
+            compose_cmd += ["--audio-tracks", json.dumps(audio_proj, ensure_ascii=False)]
+        await _run(compose_cmd)
 
         # Stage 4: 质检关(成片内容验证, 防程序成功但片坏)
         _set(task_id, "running", 88, "成片质检")
@@ -501,9 +510,64 @@ class EditOp(BaseModel):
 class RecomposeReq(BaseModel):
     taskId: str
     ops: list[EditOp]
+    audio: dict | None = None   # 多轨音频工程: {bgm:{file,volume,offset}|null, sfx:[{file,at,volume}]}
 
 import re as _re
+import shutil as _shutil
 EDITLOG = DATADIR / "outputs" / "editlog.jsonl"
+shutil_copy = _shutil.copy2
+
+# ---- 多轨音频工程: 任务目录 audio.json (读写+生成链/重合成链共用) ----
+def _audio_path(tid: str) -> Path:
+    return OUTDIR / tid / "audio.json"
+
+def _audio_load(tid: str) -> dict:
+    p = _audio_path(tid)
+    if p.exists():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"bgm": None, "sfx": []}
+
+def _audio_valid(track: dict) -> bool:
+    f = track.get("file", "")
+    # 音频文件只许 uploads 素材库或任务目录内的真文件(防任意路径注入 filter)
+    if not f or not re.match(r"^[\w./-]+$", f):
+        return False
+    p = Path(f)
+    return p.exists() and p.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac", ".ogg")
+
+def _audio_normalize(audio: dict) -> dict:
+    out = {"bgm": None, "sfx": []}
+    bgm = audio.get("bgm")
+    if isinstance(bgm, dict) and _audio_valid(bgm):
+        out["bgm"] = {"file": bgm["file"],
+                      "volume": min(1.0, max(0.0, float(bgm.get("volume", 0.18)))),
+                      "offset": max(0.0, min(3600.0, float(bgm.get("offset", 0.0))))}
+    for s in (audio.get("sfx") or []):
+        if isinstance(s, dict) and _audio_valid(s):
+            out["sfx"].append({"file": s["file"],
+                               "at": max(0.0, min(3600.0, float(s.get("at", 0.0)))),
+                               "volume": min(1.0, max(0.0, float(s.get("volume", 0.9))))})
+    return out
+
+@app.get("/api/audio/{task_id}")
+async def audio_get(task_id: str):
+    if task_id not in TASKS:
+        raise HTTPException(404, "no such task")
+    return _audio_load(task_id)
+
+@app.post("/api/audio/{task_id}")
+async def audio_set(task_id: str, audio: dict):
+    """保存多轨音频工程(编辑台即时落盘, 生成/重合成时读)"""
+    if task_id not in TASKS:
+        raise HTTPException(404, "no such task")
+    norm = _audio_normalize(audio or {})
+    p = _audio_path(task_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(norm, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "audio": norm}
 
 async def recompose_task(new_id: str, req: RecomposeReq):
     tid = req.taskId
@@ -585,9 +649,24 @@ async def recompose_task(new_id: str, req: RecomposeReq):
         src_base = src / "base.mp4"
         if src_base.exists():
             base_video = src_base          # .motion 模板底板随任务保存, 编辑重合成不丢
-        await _run([VENV_PY, str(PIPE / "compose.py"), "--video", str(base_video),
+        # 音频工程: 请求带 audio 用请求的, 否则继承原任务 audio.json
+        audio_proj = req.audio if req.audio is not None else _audio_load(tid)
+        audio_proj = _audio_normalize(audio_proj)
+        # 音轨资产复制到新任务目录(文件就近, RE 链自包含)
+        for tr in ([audio_proj["bgm"]] if audio_proj["bgm"] else []) + audio_proj["sfx"]:
+            srcf = Path(tr["file"])
+            if srcf.exists() and OUTDIR not in srcf.parents and srcf.parent != (work):
+                dst = work / ("bgm_" + srcf.name if tr is audio_proj.get("bgm") else "sfx_" + srcf.name)
+                if not dst.exists():
+                    shutil_copy(srcf, dst)
+                tr["file"] = str(dst)
+        (_work_audio := work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
+        compose_cmd = [VENV_PY, str(PIPE / "compose.py"), "--video", str(base_video),
                     "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
-                    "--out", str(work / "final.mp4")])
+                    "--out", str(work / "final.mp4")]
+        if audio_proj["bgm"] or audio_proj["sfx"]:
+            compose_cmd += ["--audio-tracks", json.dumps(audio_proj, ensure_ascii=False)]
+        await _run(compose_cmd)
         _set(new_id, "done", 100, "重合成完成", result=str(work / "final.mp4"))
         # 事件流落盘(append-only)
         EDITLOG.parent.mkdir(exist_ok=True)

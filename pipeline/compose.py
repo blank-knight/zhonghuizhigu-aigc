@@ -11,6 +11,7 @@
   - drawtext 烧录字幕: 思源黑体, 白字黑描边+半透明底条
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -92,6 +93,8 @@ def main() -> None:
     ap.add_argument("--height", type=int, default=1280)
     ap.add_argument("--fontsize", type=int, default=52)
     ap.add_argument("--margin-bottom", type=int, default=170)
+    ap.add_argument("--audio-tracks", default="",
+                    help="多轨音频工程 JSON: {bgm: {file, volume, offset}|null, sfx: [{file, at, volume}]}")
     args = ap.parse_args()
 
     video, audio, srt, out = map(Path, (args.video, args.audio, args.srt, args.out))
@@ -99,6 +102,48 @@ def main() -> None:
     a_dur = ffprobe_duration(audio)
     v_dur = ffprobe_duration(video)
     print(f"[compose] 底板 {v_dur:.1f}s / 音频 {a_dur:.1f}s / 字幕 {len(subs)} 条")
+
+    # 多轨音频: BGM(循环铺满+音量) + 音效(钉在秒位, adelay)
+    tracks = json.loads(args.audio_tracks) if args.audio_tracks else {}
+    bgm = tracks.get("bgm") or None
+    sfx = tracks.get("sfx") or []
+    extra_inputs = []       # -i 追加序号
+    afilter = []            # [N:a] 处理链
+    mix_labels = ["[1:a]"]  # voice 恒在混音里
+    next_i = 2
+    if bgm and Path(bgm["file"]).exists():
+        extra_inputs += ["-stream_loop", "-1", "-i", bgm["file"]]
+        vol = float(bgm.get("volume", 0.18))
+        off = max(0.0, float(bgm.get("offset", 0.0)))
+        afilter.append(f"[{next_i}:a]volume={vol},atrim=0:{a_dur + off:.3f},adelay={int(off*1000)}|{int(off*1000)}[bgm]")
+        mix_labels.append("[bgm]")
+        next_i += 1
+        print(f"[compose] BGM {Path(bgm['file']).name} vol={vol} offset={off}s")
+    for k, s in enumerate(sfx):
+        f = s.get("file", "")
+        if not f or not Path(f).exists():
+            continue
+        extra_inputs += ["-i", f]
+        vol = float(s.get("volume", 0.9))
+        at = max(0.0, float(s.get("at", 0.0)))
+        ms = int(at * 1000)
+        # aloop 补尾量防 adelay 后不足; 音效自身时长内播完
+        afilter.append(f"[{next_i}:a]volume={vol},adelay={ms}|{ms}[sfx{k}]")
+        mix_labels.append(f"[sfx{k}]")
+        next_i += 1
+        print(f"[compose] SFX {Path(f).name} @{at}s vol={vol}")
+    if len(mix_labels) > 1:
+        # amix 轨数=labels; normalize=0 保住 voice 响度(各轨已各自控音量)
+        tmpdir = out.parent / "_subs"
+        tmpdir.mkdir(exist_ok=True)
+        # 各轨处理链之间用分号连接, voice(无链)直接进 amix 输入
+        af = ";".join(afilter) + ";[1:a]" + "".join(mix_labels[1:]) + f"amix=inputs={len(mix_labels)}:normalize=0:duration=longest[aout]"
+        amap = ["-filter_complex",
+                f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir)}[v];{af}",
+                "-map", "[v]", "-map", "[aout]"]
+    else:
+        af = None
+        amap = []
 
     out.parent.mkdir(parents=True, exist_ok=True)
     # 字幕文字一律走 textfile (Windows argv 编码安全)
@@ -109,9 +154,17 @@ def main() -> None:
         cmd += ["-stream_loop", "-1"]
     cmd += [
         "-i", str(video), "-i", str(audio),
+    ]
+    cmd += extra_inputs
+    if af is not None:
+        cmd += amap
+    else:
+        cmd += [
+            "-filter_complex", f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir)}[v]",
+            "-map", "[v]", "-map", "1:a",
+        ]
+    cmd += [
         "-t", f"{a_dur:.3f}",
-        "-filter_complex", f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir)}[v]",
-        "-map", "[v]", "-map", "1:a",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
         str(out),
