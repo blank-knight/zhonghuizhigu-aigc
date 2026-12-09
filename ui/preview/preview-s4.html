@@ -195,10 +195,15 @@ video{display:block;width:100%;max-height:400px;background:#000}
 .rail{border-left:1px solid var(--border-soft);background:var(--bg-deep);display:flex;flex-direction:column;overflow:hidden}
 .rail .card-h{padding:14px 14px 10px;margin-bottom:0}
 .rail .list{flex:1;overflow:auto;padding:4px 8px 12px}
-.item{display:flex;align-items:center;gap:9px;padding:9px 8px;cursor:pointer;
+.item{display:flex;align-items:center;gap:9px;padding:9px 8px;cursor:pointer;position:relative;
   border-bottom:1px solid var(--border-soft);border-left:2px solid transparent;transition:.15s;border-radius:4px}
 .item:hover{background:var(--panel-2)}
 .item.sel{border-left-color:var(--lime);background:var(--panel-2)}
+.item .del{flex:none;width:22px;height:22px;border:0;border-radius:5px;background:transparent;color:var(--faint);
+  font-size:15px;line-height:1;cursor:pointer;display:none;align-items:center;justify-content:center}
+.item:hover .del{display:flex}
+.item .del:hover{background:var(--pink);color:#fff}
+.item .del.confirm{background:var(--pink);color:#fff;width:auto;padding:0 8px;font-size:12px;font-weight:600}
 .item .id{font-family:var(--mono);font-size:13px;color:var(--muted);min-width:0;flex:1;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .st{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:500;flex:none}
@@ -386,7 +391,22 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
     <!-- 03 模板文案 -->
     <section class="screen" id="scr-tpl">
       <div class="card">
-        <div class="card-h"><span class="k">Templates</span><h2>模板文案</h2><span class="n" id="nTpl">0 套</span></div>
+        <div class="card-h"><span class="k">Templates</span><h2>模板文案</h2><span class="n" id="nTpl">0 套</span>
+          <button class="pbtn ghost" id="tplAddBtn" style="margin-left:12px;padding:5px 14px;font-size:12.5px">＋ 新建模板</button></div>
+        <div id="tplEditBox" style="display:none">
+          <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">
+            <input id="tplTitle" placeholder="模板标题,如:产品介绍" style="flex:0 0 200px;background:var(--bg-deep);
+              border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 12px;font-size:13px;outline:none">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--faint)">标题≤60 · 文案≤5000</span>
+          </div>
+          <textarea id="tplText" placeholder="粘贴你的口播文案,保存后可反复一键套用…" style="width:100%;min-height:110px;
+            background:var(--bg-deep);border:1px solid var(--border);border-radius:8px;color:var(--text);
+            padding:10px 12px;font-size:13px;line-height:1.6;outline:none;resize:vertical;font-family:inherit"></textarea>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+            <button class="pbtn ghost" id="tplCancel">取消</button>
+            <button class="pbtn lime" id="tplSave" disabled>保存模板</button>
+          </div>
+        </div>
         <div class="grid3" id="tplGrid"></div>
       </div>
     </section>
@@ -394,11 +414,13 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
     <!-- 04 素材库 -->
     <section class="screen" id="scr-assets">
       <div class="card">
-        <div class="card-h"><span class="k">Assets</span><h2>素材库</h2><span class="n" id="nAssets">0 项</span></div>
+        <div class="card-h"><span class="k">Assets</span><h2>素材库</h2><span class="n" id="nAssets">0 项</span>
+          <button class="pbtn ghost" id="astAddBtn" style="margin-left:12px;padding:5px 14px;font-size:12.5px">＋ 上传素材</button></div>
+        <input type="file" id="astFile" multiple accept=".mp4,.mov,.webm,.mp3,.wav,.srt,.txt" style="display:none">
         <div class="grid3" id="assetGrid"></div>
       </div>
       <div class="card">
-        <div class="hint">每个任务的配音、字幕、成片都是素材,可从这里直取复用。上传/数字人/AI 生图在路上了。</div>
+        <div class="hint">作品的配音/字幕/成片自动入库可复用;上传的素材存本地数据目录。上传底板视频后,生成时可选用。</div>
       </div>
     </section>
 
@@ -504,17 +526,63 @@ async function loadTemplates(){
     $('#nTpl').textContent=templates.length+' 套';
     $('#tplGrid').innerHTML=templates.map(t=>
       `<div class="tcard" data-id="${t.id}">
-        <div class="tt">${t.title}</div><div class="td">${t.text.slice(0,64)}…</div>
-        <div class="tk">${t.id} · ${t.text.length} 字</div></div>`).join('');
+        <div class="tt">${t.title}${t.id.startsWith('u')?' <span style="font-family:var(--mono);font-size:10px;color:var(--accent);vertical-align:2px">自定义</span>':''}</div><div class="td">${t.text.slice(0,64)}…</div>
+        <div class="tk">${t.id} · ${t.text.length} 字${t.id.startsWith('u')?' · <span class="tdel" data-id="'+t.id+'" style="color:var(--pink);cursor:pointer">删除</span>':''}</div></div>`).join('');
     $$('#tplGrid .tcard').forEach(c=>c.onclick=()=>{
       $$('#tplGrid .tcard').forEach(x=>x.classList.remove('on'));c.classList.add('on');
       const t=templates.find(x=>x.id===c.dataset.id);
       $('#text').value=t.text;$('#count').textContent=t.text.length+' 字';gate();
       $$('.nav a[data-s="gen"]')[0].click();
     });
+    $$('#tplGrid .tdel').forEach(d=>d.onclick=async e=>{
+      e.stopPropagation();
+      if(!confirm('删除这个自定义模板?'))return;
+      try{
+        const r=await (await fetch(API+'/api/templates/'+d.dataset.id,{method:'DELETE'})).json();
+        if(r.ok){templates=r.templates;loadTemplates();}
+      }catch(err){}
+    });
   }catch(e){}
   renderTplWall();
 }
+
+/* ====== 自定义模板: 新建/保存 ====== */
+$('#tplAddBtn').onclick=()=>{const b=$('#tplEditBox');b.style.display=b.style.display==='none'?'':'none';$('#tplTitle').focus()};
+$('#tplCancel').onclick=()=>{$('#tplEditBox').style.display='none'};
+const tplGate=()=>{
+  const ok=$('#tplTitle').value.trim()&&$('#tplText').value.trim().length>=10;
+  $('#tplSave').disabled=!ok;
+  $('#tplSave').textContent=$('#tplText').value.trim().length<10?'保存模板(文案至少10字)':'保存模板';
+};
+$('#tplTitle').oninput=tplGate;$('#tplText').oninput=tplGate;
+$('#tplSave').onclick=async()=>{
+  try{
+    const r=await (await fetch(API+'/api/templates',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({title:$('#tplTitle').value.trim(),text:$('#tplText').value.trim()})})).json();
+    if(r.ok){
+      templates=r.templates;
+      $('#tplEditBox').style.display='none';
+      $('#tplTitle').value='';$('#tplText').value='';tplGate();
+      loadTemplates();
+      $$('.nav a[data-s="tpl"]')[0].click();
+    }else{alert(r.detail||'保存失败')}
+  }catch(e){alert('保存失败: '+e.message)}
+};
+
+/* ====== 自定义素材: 上传 ====== */
+$('#astAddBtn').onclick=()=>$('#astFile').click();
+$('#astFile').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  for(const f of files){
+    try{
+      const fd=new FormData();fd.append('file',f);
+      await fetch(API+'/api/upload',{method:'POST',body:fd});
+    }catch(err){console.warn('上传失败',f.name,err)}
+  }
+  e.target.value='';
+  renderAssets();
+};
 async function loadHealth(){
   try{const h=await (await fetch(API+'/api/health')).json();
     $('#health').textContent='内核在线 · '+h.tasks+' 任务';$('#health').classList.remove('off');
@@ -540,8 +608,22 @@ function renderList(){
     const stTxt=t.status==='done'?'完成':(t.status==='error'?'失败':(t.status==='queued'?'排队':'生成中'));
     return `<div class="item${t.id===selId?' sel':''}" data-id="${t.id}">
       <span class="id">${t.id}</span>
-      <span class="st ${st}"><i></i>${stTxt}</span></div>`}).join('');
+      <span class="st ${st}"><i></i>${stTxt}</span>
+      <button class="del" data-id="${t.id}" title="删除作品">×</button></div>`}).join('');
   $$('#list .item').forEach(i=>i.onclick=()=>selectTask(i.dataset.id));
+  $$('#list .del').forEach(b=>{b.onclick=async e=>{
+    e.stopPropagation();
+    const id=b.dataset.id;
+    if(!b.classList.contains('confirm')){   // 两段式: 先确认再删(无弹窗)
+      b.classList.add('confirm');b.textContent='确认删除';
+      setTimeout(()=>{if(document.body.contains(b)){b.classList.remove('confirm');b.textContent='×'}},2600);
+      return;
+    }
+    try{
+      const r=await (await fetch(API+'/api/tasks/'+id,{method:'DELETE'})).json();
+      if(r.ok){tasks=tasks.filter(t=>t.id!==id);if(selId===id)selId=null;renderList();renderWorksGrid();renderAssets()}
+    }catch(err){console.warn('删除失败',err)}
+  }});
 }
 function selectTask(id){
   const t=tasks.find(x=>x.id===id);if(!t)return;
@@ -554,18 +636,42 @@ function selectTask(id){
 /* 剪辑台已独立为 editor.html; 旧内嵌剪辑 JS(loadEdit/renderSegs/pollRe 等)整体下线 */
 
 /* ====== 素材库 / 作品库 ====== */
-function renderAssets(){
+const KIND_LBL={video:'视频 · 可作底板',audio:'音频',subtitle:'字幕',text:'文本'};
+async function renderAssets(){
   const done=tasks.filter(t=>t.status==='done');
-  $('#nAssets').textContent=done.length*3+' 项';
-  $('#assetGrid').innerHTML=done.map(t=>
+  let ups=[];
+  try{ups=await (await fetch(API+'/api/uploads')).json()}catch(e){}
+  const total=done.length*3+ups.length;
+  $('#nAssets').textContent=total+' 项';
+  const upCards=ups.map(u=>
+    `<div class="mcard" data-kind="${u.kind}">
+      <div class="mt">${u.name.slice(9)}</div>
+      <div class="md">${KIND_LBL[u.kind]||u.kind} · ${fmtSize(u.size)}</div>
+      <div class="mw">${u.kind==='video'?'AUDIO':'FILE'} <b>${fmtTime(u.mtime*1000)}</b></div>
+      <div class="mw" style="margin-top:4px;display:flex;gap:10px">
+        <a href="${API+'/api/uploads/'+encodeURIComponent(u.name)+'/file'}" download
+          style="color:var(--lime);text-decoration:none">下载</a>
+        <span class="updel" data-name="${u.name}" style="color:var(--pink);cursor:pointer">删除</span>
+      </div>
+    </div>`).join('');
+  const taskCards=done.map(t=>
     `<div class="mcard">
       <div class="mt">作品 ${t.id.slice(-6)}</div>
       <div class="md">配音 mp3 · 字幕 srt · 成片 mp4</div>
       <div class="mw">AUDIO <b>${fmtTime(t.created)}</b></div>
       <div class="mw" style="margin-top:4px"><a href="${API+'/api/media/'+t.id+'/final.mp4'}" download
         style="color:var(--lime);text-decoration:none">下载成片</a></div>
-    </div>`).join('')||'<div class="empty2"><b>暂无素材</b>先去生成一条</div>';
+    </div>`).join('');
+  $('#assetGrid').innerHTML=upCards+taskCards||'<div class="empty2"><b>暂无素材</b>点右上「＋ 上传素材」或先去生成一条</div>';
+  $$('#assetGrid .updel').forEach(d=>d.onclick=async()=>{
+    if(!confirm('删除这个素材?'))return;
+    try{
+      const r=await (await fetch(API+'/api/uploads/'+encodeURIComponent(d.dataset.name),{method:'DELETE'})).json();
+      if(r.ok)renderAssets();
+    }catch(e){}
+  });
 }
+function fmtSize(n){return n>1048576?(n/1048576).toFixed(1)+'MB':(n/1024).toFixed(0)+'KB'}
 function renderWorksGrid(){
   $('#worksGrid').innerHTML=tasks.map(t=>{
     const st=t.status==='done'?'完成':(t.status==='error'?'失败':(t.status==='queued'?'排队':'生成中'));

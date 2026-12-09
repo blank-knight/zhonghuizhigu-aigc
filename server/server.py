@@ -87,8 +87,74 @@ def health():
 
 
 @app.get("/api/templates")
-def templates():
-    return TEMPLATES
+async def templates():
+    return _templates_load()
+
+
+# ---- 自定义模板(持久化: DATADIR/templates.json) ----
+TPL_FILE = DATADIR / "templates.json"
+
+
+def _templates_load() -> list:
+    data = [dict(t) for t in TEMPLATES]
+    if TPL_FILE.exists():
+        try:
+            data += [t for t in json.loads(TPL_FILE.read_text(encoding="utf-8")) if isinstance(t, dict) and t.get("title") and t.get("text")]
+        except Exception:
+            pass
+    return data
+
+
+@app.post("/api/templates")
+async def add_template(req: dict):
+    title = str(req.get("title", "")).strip()
+    text = str(req.get("text", "")).strip()
+    if not title or not text:
+        raise HTTPException(400, "标题和文案不能为空")
+    if len(title) > 60:
+        raise HTTPException(400, "标题过长(≤60)")
+    if len(text) > 5000:
+        raise HTTPException(400, "文案过长(≤5000)")
+    custom = []
+    if TPL_FILE.exists():
+        try:
+            custom = json.loads(TPL_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            custom = []
+    tid = f"u{uuid.uuid4().hex[:6]}"
+    custom.append({"id": tid, "title": title, "text": text})
+    TPL_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TPL_FILE.write_text(json.dumps(custom, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, "id": tid, "templates": _templates_load()}
+
+
+@app.delete("/api/templates/{tpl_id}")
+async def del_template(tpl_id: str):
+    if not TPL_FILE.exists():
+        raise HTTPException(404, "模板不存在")
+    try:
+        custom = json.loads(TPL_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        custom = []
+    remain = [t for t in custom if t.get("id") != tpl_id]
+    if len(remain) == len(custom):
+        raise HTTPException(404, "模板不存在(内置模板不可删)")
+    TPL_FILE.write_text(json.dumps(remain, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, "templates": _templates_load()}
+
+
+@app.delete("/api/tasks/{task_id}")
+async def del_task(task_id: str):
+    """删除作品(目录 + 任务记录)"""
+    t = TASKS.get(task_id)
+    if not t:
+        raise HTTPException(404, "任务不存在")
+    TASKS.pop(task_id, None)
+    d = OUTDIR / task_id
+    if d.exists():
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+    return {"ok": True}
 
 
 def _set(task_id: str, status: str, progress: int, note: str = "", **extra):
@@ -226,6 +292,17 @@ def media(task_id: str, name: str):
         raise HTTPException(404)
     f = OUTDIR / task_id / name
     if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
+@app.get("/api/uploads/{name}/file")
+def upload_file(name: str):
+    """素材库: 下载已上传素材"""
+    if not re.match(r"^[\w.-]+$", name):
+        raise HTTPException(404)
+    f = DATADIR / "uploads" / name
+    if not f.is_file():
         raise HTTPException(404)
     return FileResponse(f)
 
@@ -427,18 +504,50 @@ async def recompose(req: RecomposeReq):
 
 @app.post("/api/upload")
 async def upload(file: UploadFile = File(...)):
-    """上传自定义底板视频"""
-    if not file.filename.lower().endswith((".mp4", ".mov", ".webm")):
-        raise HTTPException(400, "仅支持 mp4/mov/webm")
+    """上传素材(底板视频/音频/字幕文本; 存 DATADIR/uploads, 素材库+生成底板共用)"""
+    if not file.filename.lower().endswith((".mp4", ".mov", ".webm", ".mp3", ".wav", ".srt", ".txt")):
+        raise HTTPException(400, "仅支持 mp4/mov/webm/mp3/wav/srt/txt")
     updir = DATADIR / "uploads"
-    updir.mkdir(exist_ok=True)
-    safe = re.sub(r"[^\\w.-]", "_", file.filename or "video.mp4")
+    updir.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^\w.-]", "_", file.filename or "file")
     name = f"{uuid.uuid4().hex[:8]}_{safe}"
     data = await file.read()
     if len(data) > 500 * 1024 * 1024:
         raise HTTPException(400, "超过500MB")
     (updir / name).write_bytes(data)
     return {"base_video": name, "size": len(data)}
+
+
+@app.get("/api/uploads")
+async def list_uploads():
+    """素材库: 已上传素材清单"""
+    updir = DATADIR / "uploads"
+    items = []
+    if updir.exists():
+        for p in sorted(updir.iterdir(), key=lambda x: -x.stat().st_mtime):
+            if p.is_file() and p.suffix.lower() in (".mp4", ".mov", ".webm", ".mp3", ".wav", ".srt", ".txt"):
+                items.append({"name": p.name, "size": p.stat().st_size,
+                              "mtime": int(p.stat().st_mtime), "kind": _asset_kind(p.suffix.lower())})
+    return items
+
+
+@app.delete("/api/uploads/{name}")
+async def del_upload(name: str):
+    p = DATADIR / "uploads" / name
+    if not re.match(r"^[\w.-]+$", name) or not p.is_file():
+        raise HTTPException(404, "素材不存在")
+    p.unlink()
+    return {"ok": True}
+
+
+def _asset_kind(ext: str) -> str:
+    if ext in (".mp4", ".mov", ".webm"):
+        return "video"
+    if ext in (".mp3", ".wav"):
+        return "audio"
+    if ext == ".srt":
+        return "subtitle"
+    return "text"
 
 
 from fastapi.staticfiles import StaticFiles
