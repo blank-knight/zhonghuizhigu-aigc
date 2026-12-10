@@ -51,6 +51,24 @@ def ffprobe_duration(path: Path) -> float:
     return float(r.stdout.strip())
 
 
+def _v1_to_v2(proj: dict) -> list:
+    """v1 {bgm:{file,volume,offset}, sfx:[{file,at,volume}]} → v2 tracks 列表"""
+    tracks = []
+    bgm = proj.get("bgm")
+    if bgm:
+        tracks.append({"id": "music", "kind": "Audio", "role": "bgm", "muted": False,
+                       "clips": [{"id": "c-bgm", "src": bgm.get("file", ""), "at": 0,
+                                  "in": None, "out": None, "volume": bgm.get("volume", 0.18),
+                                  "loop": True, "fades": []}]})
+    sfx = proj.get("sfx") or []
+    if sfx:
+        tracks.append({"id": "sfx", "kind": "Audio", "role": "sfx", "muted": False, "collapsed": True,
+                       "clips": [{"id": f"s-{i}", "src": s.get("file", ""), "at": s.get("at", 0),
+                                  "in": None, "out": None, "volume": s.get("volume", 0.9),
+                                  "loop": False, "fades": []} for i, s in enumerate(sfx)]})
+    return tracks
+
+
 def esc_drawtext(s: str) -> str:
     """drawtext text 值转义: 单引号内只需处理 \\ 和 ' (expansion=none 免 % 转义)"""
     return s.replace("\\", "\\\\").replace("'", "\\'")
@@ -94,7 +112,7 @@ def main() -> None:
     ap.add_argument("--fontsize", type=int, default=52)
     ap.add_argument("--margin-bottom", type=int, default=170)
     ap.add_argument("--audio-tracks", default="",
-                    help="多轨音频工程 JSON: {bgm: {file, volume, offset}|null, sfx: [{file, at, volume}]}")
+                    help="多轨音频工程 JSON v2: {version:2, tracks:[{id,kind,role,muted,ducking,collapsed,clips:[{id,src,at,in,out,volume,loop,fades:[{at,len}]}]}]}")
     args = ap.parse_args()
 
     video, audio, srt, out = map(Path, (args.video, args.audio, args.srt, args.out))
@@ -103,41 +121,109 @@ def main() -> None:
     v_dur = ffprobe_duration(video)
     print(f"[compose] 底板 {v_dur:.1f}s / 音频 {a_dur:.1f}s / 字幕 {len(subs)} 条")
 
-    # 多轨音频: BGM(循环铺满+音量) + 音效(钉在秒位, adelay)
-    tracks = json.loads(args.audio_tracks) if args.audio_tracks else {}
-    bgm = tracks.get("bgm") or None
-    sfx = tracks.get("sfx") or []
-    extra_inputs = []       # -i 追加序号
-    afilter = []            # [N:a] 处理链
-    mix_labels = ["[1:a]"]  # voice 恒在混音里
+    # ---- 音轨工程 v2 解析(轨道/片段两层, OTIO+OpenShot 共识模型) ----
+    # clips 语义: src=文件, at=时间线落点秒, in/out=源内截取窗秒(None=到源尾), volume=0..1,
+    #             loop=BGM 循环铺满, fades=[{at, len}] (at=None 挂尾); role: voice|bgm|sfx
+    proj = json.loads(args.audio_tracks) if args.audio_tracks else {}
+    tracks_v2 = proj.get("tracks") or []
+    if not tracks_v2 and (proj.get("bgm") or proj.get("sfx")):
+        # v1 兼容: {bgm:{...}, sfx:[...]} → 升 v2 轨道模型
+        tracks_v2 = _v1_to_v2(proj)
+
+    extra_inputs: list[str] = []   # -i 序列(追加在 video[0] audio[1] 之后)
+    afilter: list[str] = []        # 各轨处理链(分号连接)
+    mix_labels: list[str] = []     # amix 输入
+    sidechain_labels: list[str] = []   # 走 ducking 压制的轨
+    voice_label = "[1:a]"
     next_i = 2
-    if bgm and Path(bgm["file"]).exists():
-        extra_inputs += ["-stream_loop", "-1", "-i", bgm["file"]]
-        vol = float(bgm.get("volume", 0.18))
-        off = max(0.0, float(bgm.get("offset", 0.0)))
-        afilter.append(f"[{next_i}:a]volume={vol},atrim=0:{a_dur + off:.3f},adelay={int(off*1000)}|{int(off*1000)}[bgm]")
-        mix_labels.append("[bgm]")
-        next_i += 1
-        print(f"[compose] BGM {Path(bgm['file']).name} vol={vol} offset={off}s")
-    for k, s in enumerate(sfx):
-        f = s.get("file", "")
-        if not f or not Path(f).exists():
+    need_amix = False
+
+    def _fades_chain(clip: dict) -> str:
+        """fades=[{at,len}] → afade 曲线段(at=None=淡出挂到片段尾)"""
+        parts = []
+        for f in clip.get("fades") or []:
+            ln = max(0.05, float(f.get("len", 0.5)))
+            at_f = f.get("at")
+            if at_f is None:   # 尾淡出: 在(时长-ln)处起
+                parts.append(f"afade=t=out:st={max(0.0, _dur - ln):.3f}:d={ln:.3f}")
+            else:
+                parts.append(f"afade=t=in:st={max(0.0, float(at_f)):.3f}:d={ln:.3f}")
+        return ",".join(parts)
+
+    for tr in tracks_v2:
+        role = tr.get("role") or ("bgm" if "music" in tr.get("id", "") else "sfx")
+        if tr.get("muted"):
+            print(f"[compose] 轨道 {tr.get('id')} muted, 跳过")
             continue
-        extra_inputs += ["-i", f]
-        vol = float(s.get("volume", 0.9))
-        at = max(0.0, float(s.get("at", 0.0)))
-        ms = int(at * 1000)
-        # aloop 补尾量防 adelay 后不足; 音效自身时长内播完
-        afilter.append(f"[{next_i}:a]volume={vol},adelay={ms}|{ms}[sfx{k}]")
-        mix_labels.append(f"[sfx{k}]")
-        next_i += 1
-        print(f"[compose] SFX {Path(f).name} @{at}s vol={vol}")
-    if len(mix_labels) > 1:
-        # amix 轨数=labels; normalize=0 保住 voice 响度(各轨已各自控音量)
+        ducking = float(tr.get("ducking") or 0.0)
+        for k, c in enumerate(tr.get("clips") or []):
+            src = c.get("src", "")
+            if not src or not Path(src).exists():
+                print(f"[compose] 跳过缺失音源: {src}")
+                continue
+            vol = min(1.0, max(0.0, float(c.get("volume", 0.18 if role == "bgm" else 0.9))))
+            at = max(0.0, float(c.get("at", 0.0)))
+            in_s = c.get("in")
+            out_s = c.get("out")
+            loop = bool(c.get("loop"))
+            # 截取窗: in→out (源内秒), out=None=源尾
+            src_dur = ffprobe_duration(Path(src))
+            in_v = max(0.0, float(in_s)) if in_s is not None else 0.0
+            out_v = min(src_dur, float(out_s)) if out_s is not None else src_dur
+            if out_v <= in_v:
+                print(f"[compose] 截取窗空({in_v}→{out_v}), 跳过 {Path(src).name}")
+                continue
+            use_dur = out_v - in_v
+            _dur = a_dur - at if loop else use_dur   # fades 时间轴=铺满后总长(循环) 或窗口长
+            lbl = f"[t{next_i}]"
+            if loop:
+                # BGM 循环: 裁窗后循环铺满到片长-at
+                extra_inputs += ["-stream_loop", "-1", "-i", str(src)]
+                fill = max(0.1, a_dur - at)
+                chain = (f"atrim=start={in_v:.3f}:duration={fill:.3f},"
+                         f"asetpts=N/SR/TB,volume={vol:.3f}")
+            else:
+                extra_inputs += ["-i", str(src)]
+                chain = (f"atrim=start={in_v:.3f}:end={out_v:.3f},"
+                         f"asetpts=N/SR/TB,volume={vol:.3f}")
+            fc = _fades_chain(c)
+            if fc:
+                chain += "," + fc
+            if at > 0:
+                ms = int(at * 1000)
+                chain += f",adelay={ms}|{ms}"
+            afilter.append(f"[{next_i}:a]{chain}{lbl}")
+            if role == "voice":
+                # voice 整轨走原 [1:a](TTS 产物), v2 若显式给了 voice clip 且 src=voice.mp3 仍由主输入承担
+                pass
+            else:
+                mix_labels.append(lbl)
+                if ducking > 0 and role == "bgm":
+                    sidechain_labels.append(lbl)
+            next_i += 1
+            print(f"[compose] {role} {Path(src).name} @{at}s in={in_v:.1f} out={out_v:.1f} vol={vol} loop={loop}"
+                  + (f" ducking={ducking}" if ducking and role == "bgm" else ""))
+
+    if mix_labels:
+        need_amix = True
+    # ducking: bgm 轨被 voice(主输入[1:a]) sidechaincompress 压制(人声出现→配乐自动降)
+    plain = mix_labels[:]
+    if sidechain_labels:
+        # voice 分两路: 一路进 amix, 一路做 sidechain 观察信号
+        afilter.append("[1:a]asplit=2[voice_mix][voice_sc]")
+        voice_label = "[voice_mix]"
+        for l in sidechain_labels:
+            afilter.append(f"{l}[voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=400[bgmd]")
+            plain.remove(l)
+            plain.append("[bgmd]")
+    mix_labels = plain
+    if need_amix or afilter:
         tmpdir = out.parent / "_subs"
         tmpdir.mkdir(exist_ok=True)
-        # 各轨处理链之间用分号连接, voice(无链)直接进 amix 输入
-        af = ";".join(afilter) + ";[1:a]" + "".join(mix_labels[1:]) + f"amix=inputs={len(mix_labels)}:normalize=0:duration=longest[aout]"
+        all_labels = [voice_label] + mix_labels
+        # 注意: amix 前必须分号分隔(多输入 label 串接前一条链的输出会粘连解析失败)
+        af = ";".join(afilter) + ";" + "".join(all_labels) + \
+             f"amix=inputs={len(all_labels)}:normalize=0:duration=longest[aout]"
         amap = ["-filter_complex",
                 f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir)}[v];{af}",
                 "-map", "[v]", "-map", "[aout]"]

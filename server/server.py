@@ -400,17 +400,17 @@ async def pipeline_task(task_id: str, req: GenReq):
                     "--voice", req.voice])
         _set(task_id, "running", 65, "TTS 完成")
 
-        # Stage 3: 合成(音轨工程: 请求带的 audio 落盘 task 目录, compose amix 混音)
+        # Stage 3: 合成(音轨工程 v2 落盘 task 目录, compose amix 混音+ducking)
         _set(task_id, "running", 70, "ffmpeg 合成成片")
         audio_proj = None
         if req.audio is not None:
             audio_proj = _audio_normalize(req.audio)
-            if audio_proj["bgm"] or audio_proj["sfx"]:
+            if audio_proj.get("tracks"):
                 (work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
         compose_cmd = [VENV_PY, str(PIPE / "compose.py"),
                     "--video", str(base_video), "--audio", str(work / "voice.mp3"),
                     "--srt", str(work / "voice.srt"), "--out", str(work / "final.mp4")]
-        if audio_proj and (audio_proj["bgm"] or audio_proj["sfx"]):
+        if audio_proj and audio_proj.get("tracks"):
             compose_cmd += ["--audio-tracks", json.dumps(audio_proj, ensure_ascii=False)]
         await _run(compose_cmd)
 
@@ -510,47 +510,91 @@ class EditOp(BaseModel):
 class RecomposeReq(BaseModel):
     taskId: str
     ops: list[EditOp]
-    audio: dict | None = None   # 多轨音频工程: {bgm:{file,volume,offset}|null, sfx:[{file,at,volume}]}
+    audio: dict | None = None   # 音轨工程 v2: {version:2, tracks:[{id,kind,role,muted,ducking,collapsed,clips:[...]}]}
 
 import re as _re
 import shutil as _shutil
 EDITLOG = DATADIR / "outputs" / "editlog.jsonl"
 shutil_copy = _shutil.copy2
 
-# ---- 多轨音频工程: 任务目录 audio.json (读写+生成链/重合成链共用) ----
+# ---- 多轨音频工程 v2: 任务目录 audio.json (OTIO 共识: tracks→clips 两层, in/out 截取窗) ----
+AUDIO_EXT = (".mp3", ".wav", ".m4a", ".aac", ".ogg")
+
 def _audio_path(tid: str) -> Path:
     return OUTDIR / tid / "audio.json"
+
+def _audio_valid_src(f: str) -> bool:
+    # 音频只许 uploads 素材库或任务目录内的真文件(防任意路径注入 filter)
+    if not f or not re.match(r"^[\w./-]+$", f or ""):
+        return False
+    p = Path(f)
+    return p.exists() and p.suffix.lower() in AUDIO_EXT
+
+def _clip_norm(c: dict, default_vol: float) -> dict | None:
+    src = c.get("src") or c.get("file") or ""
+    if not _audio_valid_src(src):
+        return None
+    clip = {"id": str(c.get("id") or f"c-{abs(hash(src)) % 100000}"),
+            "src": src,
+            "at": max(0.0, min(3600.0, float(c.get("at", 0.0)))),
+            "in": None if c.get("in") is None else max(0.0, min(3600.0, float(c["in"]))),
+            "out": None if c.get("out") is None else max(0.0, min(3600.0, float(c["out"]))),
+            "volume": min(1.0, max(0.0, float(c.get("volume", default_vol)))),
+            "loop": bool(c.get("loop", False)),
+            "fades": [{"at": f.get("at"), "len": min(10.0, max(0.05, float(f.get("len", 0.5))))}
+                      for f in (c.get("fades") or []) if isinstance(f, dict)][:4]}
+    return clip
+
+def _audio_normalize(audio: dict) -> dict:
+    """v2 规范化(v1 结构自动迁移); 恒返回 {version:2, tracks:[...]}"""
+    out = {"version": 2, "tracks": []}
+    if not isinstance(audio, dict):
+        return out
+    tracks_in = audio.get("tracks")
+    if not tracks_in and (audio.get("bgm") or audio.get("sfx")):
+        # v1 → v2 迁移
+        tracks_in = []
+        bgm = audio.get("bgm")
+        if isinstance(bgm, dict) and _audio_valid_src(bgm.get("file", "")):
+            tracks_in.append({"id": "music", "kind": "Audio", "role": "bgm", "clips": [
+                {"src": bgm["file"], "at": 0, "in": None, "out": None,
+                 "volume": bgm.get("volume", 0.18), "loop": True, "fades": []}]})
+        for i, s in enumerate(audio.get("sfx") or []):
+            if isinstance(s, dict) and _audio_valid_src(s.get("file", "")):
+                tracks_in.append({"id": f"sfx{i}", "kind": "Audio", "role": "sfx", "collapsed": True, "clips": [
+                    {"src": s["file"], "at": s.get("at", 0), "in": None, "out": None,
+                     "volume": s.get("volume", 0.9), "loop": False, "fades": []}]})
+    if not tracks_in:
+        return out
+    # 语义固定三条业务轨: music(bgm)/sfx/voice——UI 与 compose 按角色处理
+    role_of = {"music": "bgm", "sfx": "sfx", "voice": "voice"}
+    for tr in tracks_in:
+        if not isinstance(tr, dict):
+            continue
+        tid = str(tr.get("id") or "")
+        role = tr.get("role") or role_of.get(tid) or "sfx"
+        default_vol = 0.18 if role == "bgm" else 0.9
+        clips = [c for c in (_clip_norm(c, default_vol) for c in (tr.get("clips") or []) if isinstance(c, dict)) if c]
+        if not clips:
+            continue
+        out["tracks"].append({
+            "id": tid or f"{role}{len(out['tracks'])}",
+            "kind": "Audio",
+            "role": role,
+            "muted": bool(tr.get("muted", False)),
+            "ducking": min(1.0, max(0.0, float(tr.get("ducking") or 0.0))),
+            "collapsed": bool(tr.get("collapsed", role == "sfx")),
+            "clips": clips})
+    return out
 
 def _audio_load(tid: str) -> dict:
     p = _audio_path(tid)
     if p.exists():
         try:
-            return json.loads(p.read_text(encoding="utf-8"))
+            return _audio_normalize(json.loads(p.read_text(encoding="utf-8")))
         except Exception:
             pass
-    return {"bgm": None, "sfx": []}
-
-def _audio_valid(track: dict) -> bool:
-    f = track.get("file", "")
-    # 音频文件只许 uploads 素材库或任务目录内的真文件(防任意路径注入 filter)
-    if not f or not re.match(r"^[\w./-]+$", f):
-        return False
-    p = Path(f)
-    return p.exists() and p.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac", ".ogg")
-
-def _audio_normalize(audio: dict) -> dict:
-    out = {"bgm": None, "sfx": []}
-    bgm = audio.get("bgm")
-    if isinstance(bgm, dict) and _audio_valid(bgm):
-        out["bgm"] = {"file": bgm["file"],
-                      "volume": min(1.0, max(0.0, float(bgm.get("volume", 0.18)))),
-                      "offset": max(0.0, min(3600.0, float(bgm.get("offset", 0.0))))}
-    for s in (audio.get("sfx") or []):
-        if isinstance(s, dict) and _audio_valid(s):
-            out["sfx"].append({"file": s["file"],
-                               "at": max(0.0, min(3600.0, float(s.get("at", 0.0)))),
-                               "volume": min(1.0, max(0.0, float(s.get("volume", 0.9))))})
-    return out
+    return {"version": 2, "tracks": []}
 
 @app.get("/api/audio/{task_id}")
 async def audio_get(task_id: str):
@@ -568,6 +612,54 @@ async def audio_set(task_id: str, audio: dict):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(norm, ensure_ascii=False), encoding="utf-8")
     return {"ok": True, "audio": norm}
+
+# ---- 波形峰值: 服务端预生成(peaks JSON, wavesurfer 模式: canvas 画柱) ----
+def _peaks_path(tid: str, src_name: str) -> Path:
+    stem = _re.sub(r"[^\w.-]", "_", src_name.rsplit(".", 1)[0])
+    return OUTDIR / tid / f"peaks_{stem}.json"
+
+FFPROBE_ENV = os.environ.get("ZHG_FFMPEG", "ffmpeg")   # 解码用 ffmpeg(ffprobe 不支持 f32le pipe)
+
+def _gen_peaks(audio_file: Path, columns: int = 800) -> list:
+    """ffmpeg 解码 mono f32le → 采样分桶 → 每桶 min/max 峰值(wavesurfer 可直接吃)"""
+    import array, math
+    r = subprocess.run(
+        [FFPROBE_ENV, "-v", "error", "-i", str(audio_file),
+         "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+        capture_output=True, timeout=60)
+    if not r.stdout:
+        return []
+    samples = array.array("f")
+    samples.frombytes(r.stdout[: len(r.stdout) // 4 * 4])
+    n = len(samples)
+    if n == 0:
+        return []
+    bucket = max(1, math.ceil(n / columns))
+    peaks = []
+    for i in range(0, n, bucket):
+        chunk = samples[i:i + bucket]
+        peaks.append([round(min(chunk), 4), round(max(chunk), 4)])
+    return peaks
+
+FFPROBE_ENV = os.environ.get("ZHG_FFMPEG", "ffmpeg")   # 解码用 ffmpeg(ffprobe 不支持 f32le pipe)
+
+@app.get("/api/audio/{task_id}/peaks")
+async def audio_peaks(task_id: str, src: str, columns: int = 800):
+    """波形峰值数据: ?src=/path/to/audio (uploads 或任务目录内)"""
+    if task_id not in TASKS or not _audio_valid_src(src or ""):
+        raise HTTPException(404, "bad src")
+    audio_file = Path(src)
+    cache = _peaks_path(task_id, audio_file.name)
+    if cache.exists():
+        try:
+            return json.loads(cache.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    peaks = _gen_peaks(audio_file, max(100, min(2000, columns)))
+    if not peaks:
+        raise HTTPException(500, "peaks 生成失败")
+    cache.write_text(json.dumps(peaks), encoding="utf-8")
+    return peaks
 
 async def recompose_task(new_id: str, req: RecomposeReq):
     tid = req.taskId
@@ -652,19 +744,21 @@ async def recompose_task(new_id: str, req: RecomposeReq):
         # 音频工程: 请求带 audio 用请求的, 否则继承原任务 audio.json
         audio_proj = req.audio if req.audio is not None else _audio_load(tid)
         audio_proj = _audio_normalize(audio_proj)
-        # 音轨资产复制到新任务目录(文件就近, RE 链自包含)
-        for tr in ([audio_proj["bgm"]] if audio_proj["bgm"] else []) + audio_proj["sfx"]:
-            srcf = Path(tr["file"])
-            if srcf.exists() and OUTDIR not in srcf.parents and srcf.parent != (work):
-                dst = work / ("bgm_" + srcf.name if tr is audio_proj.get("bgm") else "sfx_" + srcf.name)
-                if not dst.exists():
-                    shutil_copy(srcf, dst)
-                tr["file"] = str(dst)
-        (_work_audio := work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
+        # 音轨资产复制到新任务目录(v2: 遍历 tracks→clips, 文件就近 RE 链自包含)
+        for tr in audio_proj.get("tracks", []):
+            for c in tr.get("clips", []):
+                srcf = Path(c.get("src") or "")
+                if srcf.exists() and OUTDIR not in srcf.parents and srcf.parent != work:
+                    prefix = "bgm_" if tr.get("role") == "bgm" else "sfx_"
+                    dst = work / (prefix + srcf.name)
+                    if not dst.exists():
+                        shutil_copy(srcf, dst)
+                    c["src"] = str(dst)
+        (work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
         compose_cmd = [VENV_PY, str(PIPE / "compose.py"), "--video", str(base_video),
                     "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
                     "--out", str(work / "final.mp4")]
-        if audio_proj["bgm"] or audio_proj["sfx"]:
+        if audio_proj.get("tracks"):
             compose_cmd += ["--audio-tracks", json.dumps(audio_proj, ensure_ascii=False)]
         await _run(compose_cmd)
         _set(new_id, "done", 100, "重合成完成", result=str(work / "final.mp4"))
