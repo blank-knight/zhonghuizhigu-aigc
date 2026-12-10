@@ -541,8 +541,13 @@ def _clip_norm(c: dict, default_vol: float) -> dict | None:
             "out": None if c.get("out") is None else max(0.0, min(3600.0, float(c["out"]))),
             "volume": min(1.0, max(0.0, float(c.get("volume", default_vol)))),
             "loop": bool(c.get("loop", False)),
+            "envelope": [{"t": max(0.0, min(3600.0, float(p.get("t", 0)))),
+                          "v": max(0.0, min(4.0, float(p.get("v", 1.0))))}
+                         for p in (c.get("envelope") or []) if isinstance(p, dict)][:16],
             "fades": [{"at": f.get("at"), "len": min(10.0, max(0.05, float(f.get("len", 0.5))))}
                       for f in (c.get("fades") or []) if isinstance(f, dict)][:4]}
+    if not clip["envelope"]:
+        clip.pop("envelope")
     return clip
 
 def _audio_normalize(audio: dict) -> dict:
