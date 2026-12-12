@@ -50,8 +50,8 @@ if not ok:
     print(open(BK.parent / "verify.log", encoding="utf-8", errors="replace").read()[-1200:])
     sys.exit(1)
 
-print("[2/5] 静态 UI: index.html / editor.html / assets")
-for path, must in [("/", "声浪"), ("/editor.html", "root")]:
+print("[2/5] 静态 UI: index.html (B线 8902 单页)")
+for path, must in [("/", "声浪"), ("/", "AI 视频工作台"), ("/", "heroGo")]:
     try:
         raw = urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=10).read().decode("utf-8", "replace")
         print(f"  {path}: {'OK' if must in raw else '内容缺失: ' + raw[:80]}")

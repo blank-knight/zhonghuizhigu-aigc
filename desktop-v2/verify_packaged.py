@@ -68,8 +68,8 @@ pg = [t for t in info if t.get("type") == "page"][0]
 print(f"  title={pg['title']!r} url={pg['url'][:60]}")
 
 import webbrowser  # noqa
-print("[4/6] 静态产物直查")
-for path, must in [("/", "声浪"), ("/editor.html", "root"), ("/api/templates", "产品介绍")]:
+print("[4/6] 静态产物直查(B线 8902 单页)")
+for path, must in [("/", "声浪"), ("/", "AI 视频工作台"), ("/", "heroGo"), ("/", "roughDrop"), ("/", "saveBtn")]:
     raw = urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=10).read().decode("utf-8", "replace")
     print(f"  {path}: {'OK' if must in raw else 'FAIL'}")
 
