@@ -447,12 +447,86 @@ async def generate(req: GenReq):
     return {"task_id": task_id}
 
 
+# ---- 毛片一键粗剪: 上传口播毛片 → whisper 词级转录 → 自动粗剪 → 剪辑台 ----
+class RoughcutReq(BaseModel):
+    video: str                      # DATADIR/uploads 里的文件名
+    silence: float = 0.4            # 句间静音超过此值则收紧
+    lang: str = "zh"
+
+
+# 粗剪串行闸: whisper CPU 转录是独占资源, 并发任务排队不叠内存
+_rough_sem = asyncio.Semaphore(1)
+# 后台任务强引用(防 asyncio.create_task 无引用被 GC)
+_bg_tasks: set = set()
+
+
+async def roughcut_task(task_id: str, req: RoughcutReq):
+    """转录 → 粗剪方案 → 渲染 base/voice/srt → 烧字幕 → 质检"""
+    work = OUTDIR / task_id
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        async with _rough_sem:   # whisper CPU 转录独占, 并发排队
+            src = DATADIR / "uploads" / req.video
+            _set(task_id, "running", 8, f"转录中(whisper 词级): {req.video}")
+            out = await _run([VENV_PY, str(PIPE / "roughcut.py"), "--video", str(src),
+                              "--out", str(work), "--silence", str(req.silence),
+                              "--lang", req.lang])
+        stats = {}
+        try:
+            stats = json.loads(out.strip().splitlines()[-1])
+        except json.JSONDecodeError:
+            pass
+        if stats.get("ok") is False:
+            raise RuntimeError(str(stats.get("error") or "粗剪失败"))
+        note = (f"粗剪: {stats.get('sentences', '?')}句 "
+                f"删{stats.get('removed_sec', 0)}s "
+                f"坏take×{stats.get('dropped', 0)}")
+        _set(task_id, "running", 60, note)
+
+        _set(task_id, "running", 70, "烧录字幕合成成片")
+        await _run([VENV_PY, str(PIPE / "compose.py"), "--video", str(work / "base.mp4"),
+                    "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
+                    "--out", str(work / "final.mp4")])
+
+        _set(task_id, "running", 88, "成片质检")
+        qc_out = await _run([VENV_PY, str(PIPE / "qc.py"), str(work / "final.mp4"), str(work / "voice.srt")])
+        try:
+            qcj = json.loads(qc_out.strip().splitlines()[-1])
+            if not qcj.get("ok"):
+                raise RuntimeError(f"质检未过: {qcj}")
+            _set(task_id, "running", 94, f"质检通过({len(qcj['checks'])}项)")
+        except json.JSONDecodeError:
+            pass
+
+        _set(task_id, "done", 100, note, result=str(work / "final.mp4"))
+    except Exception as e:
+        _set(task_id, "error", 0, str(e)[:300])
+
+
+@app.post("/api/roughcut")
+async def roughcut(req: RoughcutReq):
+    if not re.match(r"^[\w.-]+$", req.video or ""):
+        raise HTTPException(400, "素材名不合法")
+    req.silence = max(0.1, min(3.0, req.silence))   # 阈值合法域裁剪
+    src = DATADIR / "uploads" / req.video
+    if not src.is_file() or src.suffix.lower() not in (".mp4", ".mov", ".webm"):
+        raise HTTPException(400, "毛片不存在或不是视频文件(mp4/mov/webm)")
+    task_id = time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
+    TASKS[task_id] = {"id": task_id, "mode": "roughcut", "status": "queued",
+                      "progress": 0, "note": "毛片粗剪排队中", "created": time.time()}
+    t = asyncio.create_task(roughcut_task(task_id, req))
+    _bg_tasks.add(t)
+    t.add_done_callback(_bg_tasks.discard)
+    return {"task_id": task_id}
+
+
 def _recover_tasks():
     """重启找回: outputs 里有 final.mp4 的目录注册进 TASKS(启动时跑, 保证 media 路由可用)"""
     if OUTDIR.exists():
         for d in sorted(OUTDIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if d.is_dir() and (d / "final.mp4").exists() and d.name not in TASKS:
-                TASKS[d.name] = {"id": d.name, "mode": "text", "status": "done",
+                mode = "roughcut" if (d / "roughcut.json").exists() else "text"
+                TASKS[d.name] = {"id": d.name, "mode": mode, "status": "done",
                                  "progress": 100, "note": "完成(重启找回)", "created": d.stat().st_mtime,
                                  "result": str(d / "final.mp4")}
 
@@ -738,14 +812,25 @@ async def recompose_task(new_id: str, req: RecomposeReq):
     try:
         _set(new_id, "running", 10, f"应用 {len(req.ops)} 条编辑指令")
         (work / "sentences.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
-        await _run([VENV_PY, str(PIPE / "recompose.py"), "--old", str(src),
-                    "--sentences", str(work / "sentences.json"), "--out", str(work)])
+        # 真素材模式(毛片粗剪任务): 底板按同一句集同步裁切重排, 画面与声音同语义
+        real_footage = (src / "roughcut.json").exists() and (src / "base.mp4").exists()
+        rc_args = [VENV_PY, str(PIPE / "recompose.py"), "--old", str(src),
+                   "--sentences", str(work / "sentences.json"), "--out", str(work)]
+        if real_footage:
+            rc_args += ["--video", str(src / "base.mp4")]
+            # RE 链保持真素材身份(剪辑台探测 roughcut.json → 渲染真底板)
+            (work / "roughcut.json").write_text(
+                json.dumps({"mode": "roughcut", "re_from": tid}, ensure_ascii=False), encoding="utf-8")
+        await _run(rc_args)
         _set(new_id, "running", 60, "重新合成视频")
-        # 底板沿用原任务的源底板: 模板渲染底板(base.mp4) > 上传底板复制 > 默认
+        # 底板沿用原任务的源底板: 真素材新切底板 > 模板渲染底板(base.mp4) > 上传底板复制 > 默认
         base_video = BASE_VIDEO
-        src_base = src / "base.mp4"
-        if src_base.exists():
-            base_video = src_base          # .motion 模板底板随任务保存, 编辑重合成不丢
+        if (work / "base.mp4").exists():
+            base_video = work / "base.mp4"    # 真素材模式: recompose 已按句集切好
+        else:
+            src_base = src / "base.mp4"
+            if src_base.exists():
+                base_video = src_base          # .motion 模板底板随任务保存, 编辑重合成不丢
         # 音频工程: 请求带 audio 用请求的, 否则继承原任务 audio.json
         audio_proj = req.audio if req.audio is not None else _audio_load(tid)
         audio_proj = _audio_normalize(audio_proj)

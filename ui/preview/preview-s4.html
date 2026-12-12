@@ -83,6 +83,15 @@ button{font-family:var(--sans)}
 .tab.on{background:var(--lime);color:#08090a;border-color:var(--lime);font-weight:600}
 label.f{display:block;font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.12em;
   text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.rdrop{border:1px dashed var(--border);border-radius:8px;background:var(--bg-deep);color:var(--muted);
+  padding:22px 14px;text-align:center;font-size:13.5px;cursor:pointer;transition:border-color .15s}
+.rdrop.drag{border-color:var(--accent);color:var(--accent)}
+.rrow{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg-deep);
+  border:1px solid var(--border);border-radius:7px;padding:8px 12px;margin-top:6px;cursor:pointer;transition:.15s}
+.rrow:hover{border-color:var(--accent)}
+.rrow.sel{border-color:var(--accent);box-shadow:0 0 0 1px rgba(76,179,255,.35)}
+.rrow .rn{font-family:var(--mono);font-size:12px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .rs{font-family:var(--mono);font-size:11px;color:var(--muted);flex:0 0 auto}
 textarea,input[type=text]{width:100%;background:var(--bg-deep);color:var(--text);border:1px solid var(--border);
   border-radius:6px;padding:10px 12px;font-family:var(--sans);font-size:14.5px;line-height:1.6;
   resize:vertical;min-height:104px;outline:none;transition:border-color .15s}
@@ -351,6 +360,7 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
         <div class="tabs">
           <button class="tab on" data-mode="text">文案直输</button>
           <button class="tab" data-mode="link">爆款链接</button>
+          <button class="tab" data-mode="roughcut">毛片粗剪</button>
         </div>
         <div id="textZone">
           <label class="f">Script / 口播文案</label>
@@ -360,6 +370,13 @@ footer{padding:8px 22px;border-top:1px solid var(--border-soft);background:var(-
         <div id="linkZone" style="display:none">
           <label class="f">Douyin Url / 抖音分享链接</label>
           <input type="text" id="url" placeholder="https://v.douyin.com/xxxxxx">
+        </div>
+        <div id="roughZone" style="display:none">
+          <label class="f">Raw Footage / 口播毛片</label>
+          <div class="rdrop" id="roughDrop">拖入或点击选择口播视频（mp4 / mov / webm）</div>
+          <input type="file" id="roughFile" accept="video/mp4,video/quicktime,video/webm" style="display:none">
+          <div id="roughList" style="margin-top:10px"></div>
+          <div class="hint" style="margin-top:10px">上传拍好的口播毛片：自动转录 → 砍坏 take、收紧停顿、去头尾废帧 → 字幕 → 直接进剪辑台精修。转录在本机完成，不出网。</div>
         </div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
           <select id="voice"></select>
@@ -487,17 +504,25 @@ $$('.tab').forEach(t=>t.onclick=()=>{
   $$('.tab').forEach(x=>x.classList.toggle('on',x===t));
   $('#textZone').style.display=mode==='text'?'':'none';
   $('#linkZone').style.display=mode==='link'?'':'none';
+  $('#roughZone').style.display=mode==='roughcut'?'':'none';
+  $('#go').textContent=mode==='roughcut'?'粗剪出片':'生成视频';
+  if(mode==='roughcut')loadRoughList();
   gate();
 });
 $('#text').addEventListener('input',()=>{$('#count').textContent=$('#text').value.length+' 字';gate()});
 $('#url').addEventListener('input',gate);
 function gate(){
-  const ok=mode==='text'?$('#text').value.trim().length>0:/^https?:\/\//.test($('#url').value.trim());
+  const ok=mode==='text'?$('#text').value.trim().length>0
+    :mode==='roughcut'?!!roughSel
+    :/^https?:\/\//.test($('#url').value.trim());
   $('#go').disabled=!ok;
 }
+const RC_STAGES=[{nm:'词级转录',from:0,to:55},{nm:'粗剪渲染',from:55,to:68},{nm:'字幕合成',from:68,to:85},{nm:'成片质检',from:85,to:100}];
+let pipeKind='gen',roughSel=null,roughVids=[];
+function stages(){return pipeKind==='rough'?RC_STAGES:STAGES}
 function renderStages(t){
   const p=t.progress||0;
-  $('#stg').innerHTML=STAGES.map((s,i)=>{
+  $('#stg').innerHTML=stages().map((s,i)=>{
     const cls=t.status==='done'?'done':(p>=s.to?'done':(p>=s.from?'run':''));
     return `<div class="srow ${cls}"><span class="no">${i+1}</span><span class="nm">${s.nm}</span>
       <span class="why">${cls==='run'?(t.note||''):(cls==='done'?'已完成':'待开始')}</span></div>`}).join('');
@@ -508,16 +533,27 @@ function renderStages(t){
 $('#go').onclick=async()=>{
   $('#go').disabled=true;$('#go').textContent='提交中…';
   try{
-    const body=mode==='text'
-      ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value,motion_tpl:motionSel}
-      :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value,motion_tpl:motionSel};
-    const r=await (await fetch(API+'/api/generate',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
-    activeId=r.task_id;selId=r.task_id;
-    $('#stgCard').style.display='';renderStages({status:'queued',progress:0,note:'排队中'});
-    startTaskPoll();loadList();
+    if(mode==='roughcut'){
+      pipeKind='rough';
+      const r=await (await fetch(API+'/api/roughcut',{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({video:roughSel})})).json();
+      if(r.detail){$('#note').textContent=r.detail;$('#go').textContent='粗剪出片';gate();return}
+      activeId=r.task_id;selId=r.task_id;
+      $('#stgCard').style.display='';renderStages({status:'queued',progress:0,note:'排队中'});
+      startTaskPoll();loadList();
+    }else{
+      pipeKind='gen';
+      const body=mode==='text'
+        ?{mode:'text',text:$('#text').value.trim(),voice:$('#voice').value,motion_tpl:motionSel}
+        :{mode:'link',text:$('#text').value.trim()||'请根据链接内容生成口播文案',url:$('#url').value.trim(),voice:$('#voice').value,motion_tpl:motionSel};
+      const r=await (await fetch(API+'/api/generate',{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+      activeId=r.task_id;selId=r.task_id;
+      $('#stgCard').style.display='';renderStages({status:'queued',progress:0,note:'排队中'});
+      startTaskPoll();loadList();
+    }
   }catch(e){$('#note').textContent='提交失败: '+(e.message||'内核不可达')}
-  $('#go').textContent='生成视频';gate();
+  $('#go').textContent=mode==='roughcut'?'粗剪出片':'生成视频';gate();
 };
 async function tickTask(){
   if(!activeId)return;
@@ -596,6 +632,41 @@ $('#astFile').onchange=async e=>{
   e.target.value='';
   renderAssets();
 };
+/* ====== 毛片粗剪: 上传/选片 ====== */
+$('#roughDrop').onclick=()=>$('#roughFile').click();
+$('#roughDrop').addEventListener('dragover',e=>{e.preventDefault();$('#roughDrop').classList.add('drag')});
+$('#roughDrop').addEventListener('dragleave',()=>$('#roughDrop').classList.remove('drag'));
+$('#roughDrop').addEventListener('drop',e=>{
+  e.preventDefault();$('#roughDrop').classList.remove('drag');
+  const f=[...e.dataTransfer.files].filter(x=>/\.(mp4|mov|webm)$/i.test(x.name))[0];
+  if(f)uploadRough(f);
+});
+$('#roughFile').onchange=async e=>{
+  const f=e.target.files[0];if(f)await uploadRough(f);
+  e.target.value='';
+};
+async function uploadRough(f){
+  const def='拖入或点击选择口播视频（mp4 / mov / webm）';
+  $('#roughDrop').textContent='上传中: '+f.name+' …';
+  try{
+    const fd=new FormData();fd.append('file',f);
+    const r=await (await fetch(API+'/api/upload',{method:'POST',body:fd})).json();
+    if(r.base_video){roughSel=r.base_video;$('#roughDrop').textContent=def;await loadRoughList()}
+    else{$('#roughDrop').textContent='上传失败: '+(r.detail||'格式或大小不符(≤500MB)')}
+  }catch(err){$('#roughDrop').textContent='上传失败: '+(err.message||'内核不可达')}
+}
+async function loadRoughList(){
+  try{roughVids=(await (await fetch(API+'/api/uploads')).json()).filter(u=>u.kind==='video')}catch(e){roughVids=[]}
+  if(!roughSel&&roughVids.length)roughSel=null;
+  $('#roughList').innerHTML=roughVids.length?roughVids.map(u=>
+    `<div class="rrow${u.name===roughSel?' sel':''}" data-name="${u.name}">
+      <span class="rn">${u.name.length>34?u.name.slice(0,26)+'…'+u.name.slice(-8):u.name}</span>
+      <span class="rs">${(u.size/1048576).toFixed(1)}MB</span></div>`).join('')
+    :'<div class="hint">素材库暂无视频——先拖一个口播毛片上来</div>';
+  $$('#roughList .rrow').forEach(r=>r.onclick=()=>{roughSel=r.dataset.name;gate();loadRoughList()});
+  gate();
+}
+
 async function loadHealth(){
   try{const h=await (await fetch(API+'/api/health')).json();
     $('#health').textContent='内核在线 · '+h.tasks+' 任务';$('#health').classList.remove('off');
