@@ -772,8 +772,9 @@ async def recompose_task(new_id: str, req: RecomposeReq):
             resolved.append((idx, op))
         # 同一 seg 多指令: delete 优先标记, 其余指令若目标已删则跳过
         deleted = set()
-        # 排序键用 x[1].op(逐项自己的op), 不得引用外层泄漏的 op 变量
-        for idx, op in sorted(resolved, key=lambda x: -x[0] if x[1].op == "delete" else x[0]):
+        # delete 全部先标记(标记不挪位置, 与顺序无关); 其余 op 按客户端发送序执行——
+        # reorder 的 insert(pos) 语义依赖指令顺序(选择排序构造: j 从左到右钉位), 按 segId 排序会交叉打架
+        for idx, op in resolved:
             if op.op == "delete":
                 deleted.add(segs[idx]["i"])
         kept_ops = []
@@ -786,7 +787,11 @@ async def recompose_task(new_id: str, req: RecomposeReq):
             if op.op == "delete":
                 segs[idx]["__del__"] = True
             elif op.op == "reorder":
-                segs.insert(min(len(segs), int(op.text or 0)), segs.pop(idx))
+                # pop 用实时位置: 原索引在多条 reorder 同批时已被前面指令挪走(打架实锤);
+                # insert 位置同样按实时列表 clamp, __del__ 句未剔除前 pos 语义=含待删句列表
+                cur = next((k for k, s in enumerate(segs) if s["i"] == op.segId), None)
+                if cur is not None:
+                    segs.insert(min(len(segs) - 1, int(op.text or 0)), segs.pop(cur))
             elif op.op == "retext":
                 segs[idx]["text"] = op.text or ""
             elif op.op == "trim":
@@ -900,6 +905,58 @@ SYSTEM = """你是视频字幕剪辑助手。把用户的话转换成编辑指�
 - 只输出 {"ops":[...],"reply":"<一句话中文说明>"} 的严格JSON, 无其他文字
 - 指令基于用户原话+下面给出的句子列表; 句号用列表里的 i
 - 无法理解或不涉及编辑 → {"ops":[],"reply":"这句我没听懂要改什么,能再说具体点吗"}"""
+
+# ---------- 首页通用对话(chat) ----------
+CHAT_SYSTEM = """你是「声浪」的 AI 助手。声浪是一款本地优先的 AI 视频创作台: 一句话/链接/毛片进, 自动配音(edge-tts)、字幕、模板底板, 出成片, 再进可视化剪辑台精修。
+用户在首页聊天框发消息, 可能有三种意图:
+1. 闲聊/问问题: 正常简短回答, 中文, 口吻自然不啰嗦, 末尾可以顺势引导一句创作。
+2. 问产品功能: 按上面的产品事实回答, 不确定就说不太确定, 别编造。
+3. 创作需求(想做视频/口播/成片/改文案): 先用一两句话回应用户的思路, 然后输出可直接生成的口播文案。文案必须放在标记块里, 开头 [GEN] 结尾 [/GEN] 一个都不能少: [GEN]文案全文[/GEN]。文案要求: 口播体、口语、标点规范、每句短(适合上字幕), 长度按用户要求(没说就按 30-60 秒约 150-250 字)。标记块外不要放文案正文。
+没有创作意图就不要输出 [GEN] 标记。"""
+
+class ChatReq(_BM):
+    messages: list            # [{role:'user'|'assistant', content:str}] 历史含最新一条
+    context: dict = {}        # {tasks: 最近任务概要, cur: 当前项目名} 可选
+
+@app.post("/api/chat")
+async def chat(req: ChatReq):
+    import urllib.request
+    key = _load_key()
+    if not key:
+        return {"reply": "对话内核没配密钥——把 GLM key 放进 key.txt 就能聊。创作功能不受影响。", "gen": ""}
+    hist = [{"role": m.get("role", "user"), "content": str(m.get("content", ""))[:2000]} for m in req.messages[-16:]]
+    ctx = ""
+    if req.context.get("cur"):
+        ctx += "当前打开项目: " + str(req.context["cur"]) + "。"
+    if req.context.get("tasks"):
+        ctx += "最近作品: " + ", ".join(str(t) for t in req.context["tasks"][:5]) + "。"
+    msgs = [{"role": "system", "content": CHAT_SYSTEM + (("\n当前上下文: " + ctx) if ctx else "")}, *hist]
+    body = json.dumps({"model": "glm-4-flash", "messages": msgs, "temperature": 0.6, "max_tokens": 800}).encode()
+    r = urllib.request.Request("https://open.bigmodel.cn/api/paas/v4/chat/completions",
+        data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    try:
+        resp = json.loads(urllib.request.urlopen(r, timeout=45).read())
+        raw = resp["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        return {"reply": "网络或模型抽风了(" + str(e)[:80] + "), 稍后再试。", "gen": ""}
+    gen = ""
+    if "[GEN]" in raw:
+        rest = raw.split("[GEN]", 1)[1]
+        if "[/GEN]" in rest:
+            gen = rest.split("[/GEN]", 1)[0].strip()
+            tail = rest.split("[/GEN]", 1)[1].strip()
+        else:
+            gen = rest.strip()
+            tail = ""
+        head = raw.split("[GEN]", 1)[0].strip()
+        raw = (head + " " + tail).strip()
+        if not raw:
+            raw = "文案给你写好了, 点下面的按钮就能出片。"
+    if not gen and len(raw) > 240 and "口播" in (hist[-1]["content"] if hist else ""):
+        # 兜底: 用户明确要创作但模型没按协议, 整段当文案
+        gen = raw.replace("[GEN]", "").replace("[/GEN]", "").strip()
+        raw = "文案给你写好了, 点下面的按钮就能出片。"
+    return {"reply": raw, "gen": gen}
 
 @app.post("/api/copilot")
 async def copilot(req: CopilotReq):
