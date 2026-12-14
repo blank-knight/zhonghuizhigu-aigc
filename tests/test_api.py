@@ -23,6 +23,12 @@ def _mk_task(srv, tid="t-1"):
     return srv.TASKS[tid]
 
 
+def test_server_module_singleton(srv):
+    # conftest 在收集期钉 env + 注册 sys.modules: 顶层 import 必须命中同一实例(防双实例分叉)
+    import importlib
+    m2 = importlib.import_module("server.server")
+    assert m2 is srv
+
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200

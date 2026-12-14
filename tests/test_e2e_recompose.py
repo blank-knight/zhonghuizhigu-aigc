@@ -13,6 +13,8 @@ from conftest import probe_duration, probe_streams
 
 @pytest.fixture()
 def client(srv):
+    # with 语义是硬契约: portal(事件循环)必须跨请求存活, 否则 recompose 的
+    # fire-and-forget asyncio.create_task 在 POST 返回后停摆 → 轮询必然超时。禁改裸 TestClient()。
     with TestClient(srv.app) as c:
         yield c
 
@@ -37,7 +39,7 @@ def _wait_done(client, tid, timeout=180):
         if j.get("status") in ("done", "error"):
             return j
         time.sleep(0.5)
-    raise AssertionError(f"任务超时: {j}")
+    raise AssertionError(f"任务超时(区分'任务停摆'与'真慢'看 status 是否一直 processing): {j}")
 
 
 def test_recompose_delete_retext_with_audio(srv, client, src_task, bgm, sfx):

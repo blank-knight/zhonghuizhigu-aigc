@@ -24,8 +24,12 @@ jobs:
       - name: 安装 Python 依赖
         run: pip install -r requirements.txt -r requirements-test.txt
 
+      - name: 版本留档 (ffmpeg/python, 日志可比对)
+        run: |
+          ffmpeg -version | head -1
+          python --version
+
       - name: 单测 + E2E
         env:
           ZHG_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
-          ZHG_PY: python
         run: python -m pytest tests -q --durations=10

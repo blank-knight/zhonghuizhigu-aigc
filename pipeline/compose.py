@@ -250,7 +250,8 @@ def main() -> None:
             next_i += 1
             print(f"[compose] {role} {Path(src).name} @{at}s in={in_v:.1f} out={out_v:.1f} vol={vol} loop={loop}"
                   + (" env" if env_expr else "")
-                  + (f" ducking={ducking}" if ducking and role == "bgm" else ""))
+                  + (f" ducking={ducking}" if ducking and role == "bgm" else "")
+                  + (f" fades[{fc}]" if fc else ""))   # fades 链入日志: E2E 数值钉死 _dur 语义
 
     if mix_labels:
         need_amix = True

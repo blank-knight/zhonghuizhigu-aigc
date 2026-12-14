@@ -28,7 +28,8 @@ def test_full_multitrack_graph(tmp_path, base_video, voice, voice_srt, bgm, sfx,
              "envelope": [{"t": 0, "v": 1.0}, {"t": 3, "v": 0.4}],
              "fades": [{"at": None, "len": 1.5}]}]},
         {"id": "sfx0", "role": "sfx", "clips": [
-            {"src": str(sfx), "at": 1.5, "in": 0.3, "out": 1.0, "volume": 0.9}]},
+            {"src": str(sfx), "at": 1.5, "in": 0.3, "out": 1.0, "volume": 0.9,
+             "fades": [{"at": None, "len": 0.2}]}]},
         {"id": "sfx1", "role": "sfx", "clips": [
             {"src": str(tmp_path / "missing.mp3"), "at": 4, "volume": 0.9}]},
         {"id": "voice0", "role": "voice", "muted": True, "clips": []},
@@ -46,6 +47,12 @@ def test_full_multitrack_graph(tmp_path, base_video, voice, voice_srt, bgm, sfx,
     assert "跳过缺失音源" in r.stdout
     assert "ducking=0.5" in r.stdout
     assert " env" in r.stdout          # 包络表达式启用
+    # dur 语义数值钉死(compose 日志带出实际生效的 fades 链, 传错 _dur 变量=这两条变红):
+    #   loop BGM: _dur = a_dur - at → 尾淡出 st = a_dur - 1.5
+    #   截取窗:   _dur = out - in = 0.7 → 尾淡出 st = 0.5
+    a_dur = probe_duration(voice)
+    assert f"fades[afade=t=out:st={max(0.0, a_dur - 1.5):.3f}:d=1.500]" in r.stdout
+    assert "fades[afade=t=out:st=0.500:d=0.200]" in r.stdout
 
 def test_no_tracks_baseline(tmp_path, base_video, voice, voice_srt, font):
     r, out = _run_compose(tmp_path, base_video, voice, voice_srt, None, font=font)
