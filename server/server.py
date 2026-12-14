@@ -870,6 +870,12 @@ class CopilotReq(_BM):
     message: str
     segs: list          # [{i, start, end, text}] 当前工程
     dur: float
+    agent: str = ""     # BYOK 路由: claude/codex/gemini/aider/goose/hermes/custom; 空=内置 GLM
+    ep: dict | None = None  # custom 时 {name, base_url, model, key}(pydantic v2 显式 null 需 Optional)
+
+class AgentTestReq(_BM):
+    agent: str
+    ep: dict | None = None
 
 def _load_key() -> str:
     for k in ("ZAI_API_KEY", "GLM_API_KEY"):
@@ -958,29 +964,170 @@ async def chat(req: ChatReq):
         raw = "文案给你写好了, 点下面的按钮就能出片。"
     return {"reply": raw, "gen": gen}
 
+# ---------- BYOK agent 适配器 (12-14: 检测/握手/路由; 用户拍板=核心卖点) ----------
+import shutil
+
+AGENT_SPECS = {
+    "claude": {"label": "Claude Code", "bins": ["claude"], "extra": ["~/.claude/local/claude"]},
+    "codex":  {"label": "Codex",       "bins": ["codex"],  "extra": []},
+    "gemini": {"label": "Gemini CLI",  "bins": ["gemini"], "extra": ["~/.gemini/bin/gemini"]},
+    "aider":  {"label": "Aider",       "bins": ["aider"],  "extra": []},
+    "goose":  {"label": "Goose",       "bins": ["goose"],  "extra": []},
+    "hermes": {"label": "Hermes",      "bins": ["hermes"], "extra": []},
+}
+
+def _agent_bin(spec):
+    """可执行命令探测: PATH + 已知安装路径"""
+    for c in spec.get("bins", []):
+        p = shutil.which(c)
+        if p:
+            return p
+    for e in spec.get("extra", []):
+        p = os.path.expanduser(e)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+def _agents_list():
+    out = [{"id": "builtin", "label": "内置模型", "installed": True, "hint": "免配置 · 声浪自带"}]
+    for aid, spec in AGENT_SPECS.items():
+        out.append({"id": aid, "label": spec["label"], "installed": bool(_agent_bin(spec))})
+    out.append({"id": "custom", "label": "自定义端点", "installed": True, "hint": "OpenAI 兼容 · base_url + key"})
+    return out
+
+def _run_cli_agent(aid, binp, prompt, timeout=90):
+    """跑一次 CLI agent 单发对话, 返回其文本回复"""
+    if aid == "claude":
+        cmd = [binp, "-p", prompt, "--output-format", "json"]
+    elif aid == "codex":
+        cmd = [binp, "exec", "--skip-git-repo-check", prompt]
+    elif aid == "gemini":
+        cmd = [binp, "-p", prompt]
+    elif aid == "aider":
+        cmd = [binp, "--message", prompt, "--yes", "--no-auto-commits"]
+    elif aid == "goose":
+        cmd = [binp, "run", "--text", prompt]
+    elif aid == "hermes":
+        cmd = [binp, "-z", prompt]
+    else:
+        raise ValueError("unknown agent: " + str(aid))
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=os.environ.copy())
+    if r.returncode != 0:
+        raise RuntimeError(((r.stderr or "").strip() or ("exit %d" % r.returncode))[:160])
+    raw = (r.stdout or "").strip()
+    if aid == "claude" and raw.startswith("{"):
+        try:  # --output-format json → {"type":"result","result":"..."}
+            j = json.loads(raw)
+            raw = (j.get("result") or raw).strip()
+        except Exception:
+            pass
+    if not raw:
+        raise RuntimeError("agent 无输出")
+    return raw
+
+def _openai_chat(ep, system, user, timeout=60):
+    """OpenAI 兼容 /chat/completions(bigmodel/任意中转/本地 vLLM 均可)"""
+    import urllib.request
+    base = (ep.get("base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("缺 base_url")
+    if not base.endswith("/chat/completions"):
+        base += "/chat/completions"
+    body = json.dumps({
+        "model": ep.get("model") or "gpt-4o-mini",
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0.1,
+    }).encode()
+    rq = urllib.request.Request(base, data=body, headers={
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + (ep.get("key") or "")})
+    resp = json.loads(urllib.request.urlopen(rq, timeout=timeout).read())
+    return resp["choices"][0]["message"]["content"].strip()
+
+def _parse_ops_reply(raw):
+    """容错解析 {ops, reply}: 严格JSON→首尾大括号截取→纯文本当 reply(ops空=不执行, 安全)"""
+    raw = (raw or "").strip()
+    for pref in ("```json", "```"):
+        if raw.startswith(pref):
+            raw = raw[len(pref):]
+    if raw.endswith("```"):
+        raw = raw[:-3]
+    raw = raw.strip()
+    for attempt in (raw, raw[raw.find("{"):raw.rfind("}") + 1] if "{" in raw and "}" in raw else None):
+        if not attempt:
+            continue
+        try:
+            j = json.loads(attempt)
+            if isinstance(j, dict) and ("ops" in j or "reply" in j):
+                ops = j.get("ops") or []
+                return {"ops": ops if isinstance(ops, list) else [], "reply": str(j.get("reply") or "")}
+        except Exception:
+            pass
+    return {"ops": [], "reply": raw[:300] or "（agent 无输出）", "free_text": True}
+
+@app.get("/api/agents")
+async def agents_list():
+    return {"agents": _agents_list()}
+
+@app.post("/api/agents/test")
+async def agents_test(req: AgentTestReq):
+    """连接握手: 对选定 agent 发一条探针消息验证真可用"""
+    try:
+        if req.agent == "builtin":
+            if not _load_key():
+                return {"ok": False, "detail": "内置模型未配置密钥（key.txt）"}
+            return {"ok": True, "detail": "内置模型 · 密钥就绪"}
+        if req.agent == "custom":
+            if not (req.ep and req.ep.get("base_url")):
+                return {"ok": False, "detail": "先配置端点（base_url / 模型 / Key）"}
+            raw = await asyncio.to_thread(_openai_chat, req.ep, "你是连通性探针。", "只回复两个字：在线", 20)
+            return {"ok": True, "detail": ((raw or "").strip() or "已响应")[:40]}
+        spec = AGENT_SPECS.get(req.agent)
+        if not spec:
+            return {"ok": False, "detail": "未知 agent"}
+        binp = _agent_bin(spec)
+        if not binp:
+            return {"ok": False, "detail": "未检测到 " + spec["label"] + " 的可执行命令"}
+        raw = await asyncio.to_thread(_run_cli_agent, req.agent, binp, "只回复两个字：在线", 60)
+        lines = [l for l in (raw or "").splitlines() if l.strip()]
+        return {"ok": True, "detail": (lines[-1] if lines else "已响应")[:40]}
+    except Exception as e:
+        return {"ok": False, "detail": str(e)[:140]}
+
 @app.post("/api/copilot")
 async def copilot(req: CopilotReq):
-    import urllib.request
+    segs_desc = json.dumps([{"i": s["i"], "text": s["text"], "dur": round(s["end"]-s["start"], 2)} for s in req.segs], ensure_ascii=False)
+    usermsg = f"总时长 {round(req.dur,1)}s。句子列表: {segs_desc}\n\n用户: {req.message}"
+    # BYOK 路由: CLI agent → 自定义 OpenAI 兼容端点 → 内置 GLM(默认)
+    if req.agent and req.agent in AGENT_SPECS:
+        spec = AGENT_SPECS[req.agent]
+        binp = _agent_bin(spec)
+        if not binp:
+            return {"ops": [], "reply": spec["label"] + " 未检测到可执行命令——换一个 AI 来源。", "error": "agent_missing"}
+        try:
+            raw = await asyncio.to_thread(_run_cli_agent, req.agent, binp, SYSTEM + "\n\n" + usermsg, 120)
+            out = _parse_ops_reply(raw)
+            out["agent"] = spec["label"]
+            return out
+        except Exception as e:
+            return {"ops": [], "reply": f"{spec['label']} 执行失败: {str(e)[:120]}", "error": "agent"}
+    if req.agent == "custom" and req.ep and req.ep.get("base_url"):
+        try:
+            raw = await asyncio.to_thread(_openai_chat, req.ep, SYSTEM, usermsg, 60)
+            out = _parse_ops_reply(raw)
+            out["agent"] = req.ep.get("name") or req.ep.get("model") or "自定义端点"
+            return out
+        except Exception as e:
+            return {"ops": [], "reply": f"端点调用失败: {str(e)[:120]}", "error": "custom"}
+    # 内置 GLM(原路径, 改走 _openai_chat+容错解析)
     key = _load_key()
     if not key:
         return {"ops": [], "reply": "内核未配置 LLM 密钥", "error": "no_key"}
-    segs_desc = json.dumps([{"i": s["i"], "text": s["text"], "dur": round(s["end"]-s["start"], 2)} for s in req.segs], ensure_ascii=False)
-    body = json.dumps({
-        "model": "glm-4-flash",
-        "messages": [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": f"总时长 {round(req.dur,1)}s。句子列表: {segs_desc}\n\n用户: {req.message}"},
-        ],
-        "temperature": 0.1,
-    }).encode()
-    r = urllib.request.Request("https://open.bigmodel.cn/api/paas/v4/chat/completions",
-        data=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
     try:
-        resp = json.loads(urllib.request.urlopen(r, timeout=30).read())
-        raw = resp["choices"][0]["message"]["content"].strip()
-        raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        parsed = json.loads(raw)
-        return {"ops": parsed.get("ops", []), "reply": parsed.get("reply", "")}
+        raw = await asyncio.to_thread(_openai_chat,
+            {"base_url": "https://open.bigmodel.cn/api/paas/v4", "key": key, "model": "glm-4-flash"},
+            SYSTEM, usermsg, 30)
+        return _parse_ops_reply(raw)
     except Exception as e:
         return {"ops": [], "reply": f"LLM 解析失败: {str(e)[:120]}", "error": "llm"}
 
@@ -1015,6 +1162,21 @@ async def upload(file: UploadFile = File(...)):
     if len(data) > 500 * 1024 * 1024:
         raise HTTPException(400, "超过500MB")
     (updir / name).write_bytes(data)
+    # 视频类: ffprobe 验真(可解码)才收——坏文件不让进素材库, 避免生成阶段才炸
+    if name.lower().endswith((".mp4", ".mov", ".webm")):
+        try:
+            import subprocess as _sp, json as _json
+            r = _sp.run(["ffprobe", "-v", "quiet", "-print_format", "json",
+                         "-show", "format", str(updir / name)], capture_output=True, timeout=60)
+            meta = _json.loads(r.stdout or "{}")
+            if not meta.get("format", {}).get("duration"):
+                (updir / name).unlink(missing_ok=True)
+                raise HTTPException(400, "文件不是可解码的视频（内容损坏或已改名）")
+        except HTTPException:
+            raise
+        except Exception:
+            (updir / name).unlink(missing_ok=True)
+            raise HTTPException(400, "视频校验失败（ffprobe 无法读取）")
     return {"base_video": name, "size": len(data)}
 
 
