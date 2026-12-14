@@ -101,6 +101,60 @@ def build_filter(subs: list[tuple[float, float, str]], width: int, height: int,
     return ",".join(parts)
 
 
+def _fades_chain(clip: dict, dur: float) -> str:
+    """fades=[{at,len}] → afade 曲线段(at=None=淡出挂到片段尾)"""
+    parts = []
+    for f in clip.get("fades") or []:
+        ln = max(0.05, float(f.get("len", 0.5)))
+        at_f = f.get("at")
+        if at_f is None:   # 尾淡出: 在(时长-ln)处起
+            parts.append(f"afade=t=out:st={max(0.0, dur - ln):.3f}:d={ln:.3f}")
+        else:
+            parts.append(f"afade=t=in:st={max(0.0, float(at_f)):.3f}:d={ln:.3f}")
+    return ",".join(parts)
+
+def _envelope_expr(clip: dict, dur: float) -> str | None:
+    """envelope 关键帧 → volume 分段线性表达式(OpenCut 包络模型的 ffmpeg 落地)
+    envelope=[{t: 秒(片段本地), v: 线性增益0..4}]; t=0 与 t=dur 端点自动补齐到 base volume"""
+    env = clip.get("envelope") or []
+    pts = sorted((max(0.0, float(p.get("t", 0))), max(0.0, min(4.0, float(p.get("v", 1)))))
+                 for p in env if isinstance(p, dict))
+    if not pts:
+        return None
+    base = min(1.0, max(0.0, float(clip.get("volume", 0.18))))
+    pts = [p for p in pts if p[1] != p[1]] or pts  # noop keep
+    # 端点补齐
+    if pts[0][0] > 0.01:
+        pts.insert(0, (0.0, base))
+    if pts[-1][0] < dur - 0.01:
+        pts.append((dur, base))
+    # 去重(同 t)
+    dedup = []
+    for t, v in pts:
+        if not dedup or abs(dedup[-1][0] - t) > 0.01:
+            dedup.append((t, v))
+    if len(dedup) < 2:
+        return None
+    # ffmpeg volume filter 的 eval=frame: expression(t) 分段线性
+    # piecewise: between t_i and t_{i+1}: v_i + (v_{i+1}-v_i)*(t-t_i)/(t_{i+1}-t_i)
+    segs = []
+    for i in range(len(dedup) - 1):
+        (t0, v0), (t1, v1) = dedup[i], dedup[i + 1]
+        if t1 <= t0:
+            continue
+        slope = (v1 - v0) / (t1 - t0)
+        expr = f"{v0:.4f}+{slope:.4f}*(t-{t0:.3f})"
+        cond = f"between(t,{t0:.3f},{t1:.3f})"
+        segs.append((cond, expr))
+    if not segs:
+        return None
+    # 兜底段(超出尾部): 用最后值; 嵌套 if(ffmpeg 表达式原生支持)
+    last_v = dedup[-1][1]
+    expr = f"{last_v:.4f}"
+    for cond, e in reversed(segs):
+        expr = f"if({cond},{e},{expr})"
+    return expr
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True)
@@ -138,59 +192,6 @@ def main() -> None:
     next_i = 2
     need_amix = False
 
-    def _fades_chain(clip: dict) -> str:
-        """fades=[{at,len}] → afade 曲线段(at=None=淡出挂到片段尾)"""
-        parts = []
-        for f in clip.get("fades") or []:
-            ln = max(0.05, float(f.get("len", 0.5)))
-            at_f = f.get("at")
-            if at_f is None:   # 尾淡出: 在(时长-ln)处起
-                parts.append(f"afade=t=out:st={max(0.0, _dur - ln):.3f}:d={ln:.3f}")
-            else:
-                parts.append(f"afade=t=in:st={max(0.0, float(at_f)):.3f}:d={ln:.3f}")
-        return ",".join(parts)
-
-    def _envelope_expr(clip: dict, dur: float) -> str | None:
-        """envelope 关键帧 → volume 分段线性表达式(OpenCut 包络模型的 ffmpeg 落地)
-        envelope=[{t: 秒(片段本地), v: 线性增益0..4}]; t=0 与 t=dur 端点自动补齐到 base volume"""
-        env = clip.get("envelope") or []
-        pts = sorted((max(0.0, float(p.get("t", 0))), max(0.0, min(4.0, float(p.get("v", 1)))))
-                     for p in env if isinstance(p, dict))
-        if not pts:
-            return None
-        base = min(1.0, max(0.0, float(clip.get("volume", 0.18))))
-        pts = [p for p in pts if p[1] != p[1]] or pts  # noop keep
-        # 端点补齐
-        if pts[0][0] > 0.01:
-            pts.insert(0, (0.0, base))
-        if pts[-1][0] < dur - 0.01:
-            pts.append((dur, base))
-        # 去重(同 t)
-        dedup = []
-        for t, v in pts:
-            if not dedup or abs(dedup[-1][0] - t) > 0.01:
-                dedup.append((t, v))
-        if len(dedup) < 2:
-            return None
-        # ffmpeg volume filter 的 eval=frame: expression(t) 分段线性
-        # piecewise: between t_i and t_{i+1}: v_i + (v_{i+1}-v_i)*(t-t_i)/(t_{i+1}-t_i)
-        segs = []
-        for i in range(len(dedup) - 1):
-            (t0, v0), (t1, v1) = dedup[i], dedup[i + 1]
-            if t1 <= t0:
-                continue
-            slope = (v1 - v0) / (t1 - t0)
-            expr = f"{v0:.4f}+{slope:.4f}*(t-{t0:.3f})"
-            cond = f"between(t,{t0:.3f},{t1:.3f})"
-            segs.append((cond, expr))
-        if not segs:
-            return None
-        # 兜底段(超出尾部): 用最后值; 嵌套 if(ffmpeg 表达式原生支持)
-        last_v = dedup[-1][1]
-        expr = f"{last_v:.4f}"
-        for cond, e in reversed(segs):
-            expr = f"if({cond},{e},{expr})"
-        return expr
 
     for tr in tracks_v2:
         role = tr.get("role") or ("bgm" if "music" in tr.get("id", "") else "sfx")
@@ -232,7 +233,7 @@ def main() -> None:
                 extra_inputs += ["-i", str(src)]
                 chain = (f"atrim=start={in_v:.3f}:end={out_v:.3f},"
                          f"asetpts=N/SR/TB,{vol_str}")
-            fc = _fades_chain(c)
+            fc = _fades_chain(c, _dur)
             if fc:
                 chain += "," + fc
             if at > 0:

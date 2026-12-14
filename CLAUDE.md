@@ -23,6 +23,12 @@
   - 下单/结算接口必须幂等（重复请求结果一致）
 - **动 ffmpeg / 打包 / Windows 子进程前先查坑**: skill `zhonghuizhigu-aigc` 有 45 条已踩坑（drawtext 三雷、GBK 编码、9P 爬行、env 五件套……），本项目历史上 80% 的返工都在这三块
 
+## 测试与审查(必须)
+
+- 验证命令: `python -m pytest tests -q` — 44 例单测+E2E(夹具 ffmpeg 现造, 无需密钥/真实素材)
+- 审查纪律/红线: 仓根 [REVIEW.md](REVIEW.md)
+- 改 compose 音频图必跑 `tests/test_e2e_compose.py`; 改音源入口必过 `_audio_valid_src` 白名单测试
+
 ## 项目一句话
 
 Electron 桌面端（文案/爆款换装/自定义底板 一键成片）。自主产品，无外部客户。

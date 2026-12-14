@@ -24,3 +24,6 @@ dist/
 # 桌面客户端打包(v2)
 dev-data/
 ui-dist/
+# 测试/运行产物(本地数据目录, 不入库)
+outputs/
+uploads/
