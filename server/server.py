@@ -1189,7 +1189,8 @@ async def list_uploads():
         for p in sorted(updir.iterdir(), key=lambda x: -x.stat().st_mtime):
             if p.is_file() and p.suffix.lower() in (".mp4", ".mov", ".webm", ".mp3", ".wav", ".srt", ".txt"):
                 items.append({"name": p.name, "size": p.stat().st_size,
-                              "mtime": int(p.stat().st_mtime), "kind": _asset_kind(p.suffix.lower())})
+                              "mtime": int(p.stat().st_mtime), "kind": _asset_kind(p.suffix.lower()),
+                              "path": str(p)})   # 音轨工程引用绝对路径(audio.json src 直指该文件)
     return items
 
 
