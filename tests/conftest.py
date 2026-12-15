@@ -13,12 +13,43 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "server"))   # server.py 顶层 from users/publish import(生产靠 cwd, 测试靠这里)
 
 # ---- 收集期先钉环境(conftest 在任何测试模块 import 前执行): 无论将来谁顶层 import
 # server.server, ZHG_ROOT/ZHG_PY 都指向测试态, 杜绝第二实例读到真实路径的快照分叉 ----
 _TEST_ROOT = Path(tempfile.mkdtemp(prefix="zhg-test-"))
 os.environ["ZHG_ROOT"] = str(_TEST_ROOT)
 os.environ.setdefault("ZHG_PY", sys.executable)   # 子进程解释器永远跟随测试进程(契约显式化)
+# 1.1(12-16): users.db / publish 数据目录也钉测试态(缺省会落到 dev-data); sau 引擎一律指向
+# stub 替身(CI 无真引擎, 本机也绝不碰真实 cookies)
+os.environ["ZHG_DATA"] = str(_TEST_ROOT)
+_SAU_HOME = _TEST_ROOT / "sauhome"
+_SAU_HOME.mkdir(exist_ok=True)
+(_SAU_HOME / "conf.py").write_text("BASE_DIR = r'" + str(_SAU_HOME) + "'\n", encoding="utf-8")
+_SAU_STUB = _TEST_ROOT / "sau_stub.py"
+_SAU_STUB.write_text("""#!/usr/bin/env python3
+import sys, time, json, pathlib
+# stub 协议: $1=平台 $2=操作(login/check/upload-video/upload-note)
+plat, act = sys.argv[1], sys.argv[2]
+it = iter(sys.argv[3:]); args = {}
+for a in it:
+    if a.startswith("--") and "=" in a: args[a] = a.split("=", 1)[1]
+    elif a.startswith("--"): args[a] = next(it, "")
+ck = pathlib.Path(__file__).resolve().parent / "sauhome" / "cookies" / f"{plat}_{args.get('--account', '主号')}.json"
+if act == "login":
+    time.sleep(0.2)
+    ck.parent.mkdir(parents=True, exist_ok=True)
+    ck.write_text(json.dumps({"stub": True, "account": args.get("--account", "主号")}), encoding="utf-8")
+    print("login ok")
+elif act == "check":
+    if ck.exists(): print("session ok"); sys.exit(0)
+    print("no cookie"); sys.exit(1)
+elif act in ("upload-video", "upload-note"):
+    print("upload ok"); sys.exit(0)
+""", encoding="utf-8")
+os.environ["SAU_BIN"] = str(_SAU_STUB)
+os.environ["SAU_HOME"] = str(_SAU_HOME)
+_SAU_STUB.chmod(0o755)   # 引擎安装探测走 X_OK, 无执行位=「未安装」500
 
 FFMPEG = os.environ.get("ZHG_FFMPEG", "ffmpeg")
 FFPROBE = os.environ.get("ZHG_FFPROBE", "ffprobe")
