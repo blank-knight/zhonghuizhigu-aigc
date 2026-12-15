@@ -90,6 +90,15 @@ def test_peaks_flow(srv, client, bgm):
     r2 = client.get(f"/api/audio/t-1/peaks?src={bgm}&columns=100")
     assert r2.status_code == 200 and r2.json() == peaks
 
+def test_audio_dur_endpoint(srv, client, bgm):
+    _mk_task(srv)
+    assert client.get(f"/api/audio/t-1/dur?src=/etc/passwd").status_code == 404
+    assert client.get("/api/audio/nope/dur?src=x.mp3").status_code == 404
+    r = client.get(f"/api/audio/t-1/dur?src={bgm}")
+    assert r.status_code == 200
+    j = r.json()
+    assert isinstance(j.get("dur"), (int, float)) and 11.0 < j["dur"] < 13.0
+
 def test_peaks_rejects_spaced_name(srv, client, bgm, tmp_path):
     # 空格文件名进不了白名单(valid_src 正则), peaks 直接 404——缓存名清洗只是纵深防御
     _mk_task(srv)

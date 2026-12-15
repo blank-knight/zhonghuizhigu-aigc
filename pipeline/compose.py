@@ -258,13 +258,18 @@ def main() -> None:
     # ducking: bgm 轨被 voice(主输入[1:a]) sidechaincompress 压制(人声出现→配乐自动降)
     plain = mix_labels[:]
     if sidechain_labels:
-        # voice 分两路: 一路进 amix, 一路做 sidechain 观察信号
-        afilter.append("[1:a]asplit=2[voice_mix][voice_sc]")
+        # voice 分两路: 一路进 amix, 一路做 sidechain 观察信号(asplit 在下方按段数分裂)
         voice_label = "[voice_mix]"
-        for l in sidechain_labels:
-            afilter.append(f"{l}[voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=400[bgmd]")
+        # 多段配乐: 每段一个独立 sidechain 观察信号(输出标签只能消费一次, [voice_sc]×N 会撞)
+        n_sc = len(sidechain_labels)
+        sc_splits = "".join(f"[voice_sc{k}]" for k in range(n_sc))
+        afilter.append(f"[1:a]asplit={n_sc + 1}[voice_mix]{sc_splits}")
+        for k, l in enumerate(sidechain_labels):
+            # ducked 输出标签逐 clip 唯一, 固定[bgmd]在≥2段时同样撞车(matches no streams)
+            dl = f"[bgmd{k}]"
+            afilter.append(f"{l}[voice_sc{k}]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=400{dl}")
             plain.remove(l)
-            plain.append("[bgmd]")
+            plain.append(dl)
     mix_labels = plain
     if need_amix or afilter:
         tmpdir = out.parent / "_subs"

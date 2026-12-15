@@ -740,6 +740,24 @@ async def audio_peaks(task_id: str, src: str, columns: int = 800):
     cache.write_text(json.dumps(peaks), encoding="utf-8")
     return peaks
 
+FFPROBE_BIN = os.environ.get("ZHG_FFPROBE", "ffprobe")
+
+@app.get("/api/audio/{task_id}/dur")
+async def audio_dur(task_id: str, src: str):
+    """音频时长探针(秒): 音乐轨多段化后, 前端渲染非循环段宽需要 clip 真实长度"""
+    if task_id not in TASKS or not _audio_valid_src(src or ""):
+        raise HTTPException(404, "bad src")
+    d = 0.0
+    try:
+        r = subprocess.run([FFPROBE_BIN, "-v", "error", "-show_entries", "format=duration",
+                            "-of", "csv=p=0", str(Path(src))], capture_output=True, timeout=30)
+        d = float(r.stdout.decode(errors="replace").strip())
+    except Exception:
+        d = 0.0
+    if d <= 0:
+        raise HTTPException(500, "dur 探测失败")
+    return {"dur": round(d, 2)}
+
 async def recompose_task(new_id: str, req: RecomposeReq):
     tid = req.taskId
     if tid not in TASKS:
