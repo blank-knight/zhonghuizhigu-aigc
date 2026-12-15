@@ -82,6 +82,8 @@ def transcribe(video: Path, work_dir: Path, lang: str, model_name: str) -> list[
         segments, info = model.transcribe(
             str(wav), language=None if lang == "auto" else lang,
             vad_filter=True, word_timestamps=True,
+            # 简体钉子(12-16 实测): small 模型中文默认蹦繁体(視頻/裡/腳本), initial_prompt 偏置回简体
+            initial_prompt="以下是关于视频剪辑软件的普通话简体中文口播，正确使用简体中文与标点。",
             vad_parameters={"min_silence_duration_ms": 250})
         words = []
         for seg in segments:

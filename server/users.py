@@ -24,6 +24,11 @@ def _db():
         c.execute("SELECT 1 FROM users LIMIT 1")
     except sqlite3.OperationalError:
         c.executescript(SCHEMA)
+    try:            # A 案(用户拍板 12-16): 预留微信绑定列——上云接微信扫码时 ALTER 即用, 零成本留位
+        c.execute("ALTER TABLE users ADD COLUMN wx_openid TEXT")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_wx ON users(wx_openid)")
+    except sqlite3.OperationalError:
+        pass        # 列已存在(老库)
     return c
 
 

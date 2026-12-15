@@ -135,3 +135,14 @@ def test_deduct_concurrent_no_overdraft(srv):
     [t.start() for t in ts]; [t.join() for t in ts]
     assert sum(ok_count) == 2                    # 恰好两笔成功(100/40)
     assert users.credits_of(_mk) == 20           # 余额恒非负
+
+
+def test_wx_openid_column_reserved(srv, client):
+    """A 案(用户拍板 12-16): wx_openid 留位列存在且可 NULL 多行(上云接微信扫码时 ALTER 即用)"""
+    import sqlite3
+    n = _name(); _register(client, n)
+    c = sqlite3.connect(str(__import__("users").DB_PATH))
+    cols = [r[1] for r in c.execute("PRAGMA table_info(users)")]
+    assert "wx_openid" in cols
+    nulls = c.execute("SELECT COUNT(*) FROM users WHERE wx_openid IS NULL").fetchone()[0]
+    assert nulls >= 1

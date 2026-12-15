@@ -6,8 +6,10 @@
 import os, subprocess, sys, time
 
 PORT = int(os.environ.get("ZHG_PORT", "8901"))
-LOG = os.environ.get("ZHG_LOG", "/tmp/slg_api.log")
-PIDF = os.environ.get("ZHG_PIDF", "/tmp/slg_api.pid")
+# 多实例坑(12-16 实锤): PID/LOG 不分端口 → 起 8905 时 SIGTERM 了 8903(共用 slg_api.pid),
+# 日志共用还产生 NUL 空洞交错——默认名按端口分家, 单实例行为不变
+LOG = os.environ.get("ZHG_LOG", f"/tmp/slg_api_{PORT}.log")
+PIDF = os.environ.get("ZHG_PIDF", f"/tmp/slg_api_{PORT}.pid")
 
 # 关键: 清代理 — 开发环境的 HTTP_PROXY 会污染 edge-tts/抖音
 ENV = dict(os.environ)
