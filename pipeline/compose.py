@@ -79,8 +79,26 @@ def _ff_path(p: str) -> str:
     return p.replace("\\", "/").replace(":", r"\:").replace("'", r"'\''")
 
 
+# 字幕样式预设(1.1 包装层): classic=默认白字黑边底条; 其余只改 drawtext 视觉参数
+STYLES = {
+    "classic": {"label": "经典", "fontcolor": "white", "borderw": 2, "bordercolor": "black@0.9",
+                "box": 1, "boxcolor": "black@0.35", "boxborderw": 14, "size": 52},
+    "clean":   {"label": "纯净", "fontcolor": "white", "borderw": 0, "bordercolor": None,
+                "box": 1, "boxcolor": "black@0.55", "boxborderw": 10, "size": 46},
+    "bold":    {"label": "爆款金", "fontcolor": "0xFFD400", "borderw": 3, "bordercolor": "black",
+                "box": 0, "boxcolor": None, "boxborderw": 0, "size": 58},
+    "outline": {"label": "蓝边", "fontcolor": "white", "borderw": 4, "bordercolor": "0x1E6FFF@0.95",
+                "box": 0, "boxcolor": None, "boxborderw": 0, "size": 52},
+    "minimal": {"label": "极简", "fontcolor": "white", "borderw": 1, "bordercolor": "black@0.5",
+                "box": 0, "boxcolor": None, "boxborderw": 0, "size": 42},
+}
+
+
 def build_filter(subs: list[tuple[float, float, str]], width: int, height: int,
-                 fontsize: int, margin_bottom: int, tmpdir: Path | None = None) -> str:
+                 fontsize: int, margin_bottom: int, tmpdir: Path | None = None,
+                 style: str = "classic") -> str:
+    st = STYLES.get(style, STYLES["classic"])
+    fontsize = st["size"]
     parts = [f"scale={width}:{height}:force_original_aspect_ratio=increase",
              f"crop={width}:{height}"]
     for i, (start, end, text) in enumerate(subs):
@@ -92,9 +110,12 @@ def build_filter(subs: list[tuple[float, float, str]], width: int, height: int,
             text_arg = f"textfile='{_ff_path(str(tf))}'"
         else:
             text_arg = f"text='{esc_drawtext(text)}'"
+        vis = (f"fontcolor={st['fontcolor']}:borderw={st['borderw']}"
+               + (f":bordercolor={st['bordercolor']}" if st["bordercolor"] else "")
+               + (f":box={st['box']}:boxcolor={st['boxcolor']}:boxborderw={st['boxborderw']}"
+                  if st["box"] else ""))
         parts.append(
-            f"drawtext=fontfile='{font_arg}':{text_arg}:fontsize={fontsize}:fontcolor=white:"
-            f"borderw=2:bordercolor=black@0.9:box=1:boxcolor=black@0.35:boxborderw=14:"
+            f"drawtext=fontfile='{font_arg}':{text_arg}:fontsize={fontsize}:{vis}:"
             f"x=(w-text_w)/2:y=h-text_h-{margin_bottom}:expansion=none:"
             f"enable='between(t,{start:.3f},{end:.3f})'"
         )
@@ -164,6 +185,8 @@ def main() -> None:
     ap.add_argument("--width", type=int, default=720)
     ap.add_argument("--height", type=int, default=1280)
     ap.add_argument("--fontsize", type=int, default=52)
+    ap.add_argument("--style", default="classic", choices=list(STYLES),
+                    help="字幕样式预设(1.1 包装层): " + "/".join(k for k in STYLES))
     ap.add_argument("--margin-bottom", type=int, default=170)
     ap.add_argument("--audio-tracks", default="",
                     help="多轨音频工程 JSON v2: {version:2, tracks:[{id,kind,role,muted,ducking,collapsed,clips:[{id,src,at,in,out,volume,loop,fades:[{at,len}]}]}]}")
@@ -279,7 +302,7 @@ def main() -> None:
         af = ";".join(afilter) + ";" + "".join(all_labels) + \
              f"amix=inputs={len(all_labels)}:normalize=0:duration=longest[aout]"
         amap = ["-filter_complex",
-                f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir)}[v];{af}",
+                f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir, args.style)}[v];{af}",
                 "-map", "[v]", "-map", "[aout]"]
     else:
         af = None
@@ -300,7 +323,7 @@ def main() -> None:
         cmd += amap
     else:
         cmd += [
-            "-filter_complex", f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir)}[v]",
+            "-filter_complex", f"[0:v]{build_filter(subs, args.width, args.height, args.fontsize, args.margin_bottom, tmpdir, args.style)}[v]",
             "-map", "[v]", "-map", "1:a",
         ]
     cmd += [

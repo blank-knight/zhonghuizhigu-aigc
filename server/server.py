@@ -31,7 +31,7 @@ try:
 except Exception:
     pass
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -70,10 +70,23 @@ class GenReq(BaseModel):
     voice: str = "zh-CN-YunxiNeural"
     base_video: str = ""  # 上传的自定义底板文件名(uploads/)
     motion_tpl: str = ""  # .motion 模板 id (选了就渲染模板当底板, 优先级低于 base_video)
+    subtitle_style: str = "classic"   # 字幕样式(1.1): classic/clean/bold/outline/minimal
     audio: dict | None = None   # 多轨音频工程: {bgm:{file,volume,offset}|null, sfx:[{file,at,volume}]}
 
 
 app = FastAPI(title="zhg-aigc demo")
+
+
+@app.get("/api/styles")
+async def list_styles():
+    """字幕样式清单(单源=compose.STYLES, 前端下拉用)"""
+    try:
+        if str(PIPE) not in sys.path:
+            sys.path.insert(0, str(PIPE))
+        import compose  # pyright: ignore[reportMissingImports]
+        return {"styles": [{"id": k, "label": v["label"]} for k, v in compose.STYLES.items()]}
+    except Exception:
+        return {"styles": [{"id": "classic", "label": "经典"}]}
 
 # 声浪改造 #1: 开发期跨源访问(前端跑在 8890,内核 8900)
 from fastapi.middleware.cors import CORSMiddleware
@@ -409,7 +422,8 @@ async def pipeline_task(task_id: str, req: GenReq):
                 (work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
         compose_cmd = [VENV_PY, str(PIPE / "compose.py"),
                     "--video", str(base_video), "--audio", str(work / "voice.mp3"),
-                    "--srt", str(work / "voice.srt"), "--out", str(work / "final.mp4")]
+                    "--srt", str(work / "voice.srt"), "--out", str(work / "final.mp4"),
+                    "--style", req.subtitle_style or "classic"]
         if audio_proj and audio_proj.get("tracks"):
             compose_cmd += ["--audio-tracks", json.dumps(audio_proj, ensure_ascii=False)]
         await _run(compose_cmd)
@@ -442,7 +456,8 @@ async def generate(req: GenReq):
         raise HTTPException(400, "链接无效")
     task_id = time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
     TASKS[task_id] = {"id": task_id, "mode": req.mode, "status": "queued",
-                      "progress": 0, "note": "", "created": time.time()}
+                      "progress": 0, "note": "", "created": time.time(),
+                      "style": req.subtitle_style or "classic"}
     asyncio.create_task(pipeline_task(task_id, req))
     return {"task_id": task_id}
 
@@ -487,7 +502,6 @@ async def roughcut_task(task_id: str, req: RoughcutReq):
         await _run([VENV_PY, str(PIPE / "compose.py"), "--video", str(work / "base.mp4"),
                     "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
                     "--out", str(work / "final.mp4")])
-
         _set(task_id, "running", 88, "成片质检")
         qc_out = await _run([VENV_PY, str(PIPE / "qc.py"), str(work / "final.mp4"), str(work / "voice.srt")])
         try:
@@ -870,7 +884,8 @@ async def recompose_task(new_id: str, req: RecomposeReq):
         (work / "audio.json").write_text(json.dumps(audio_proj, ensure_ascii=False), encoding="utf-8")
         compose_cmd = [VENV_PY, str(PIPE / "compose.py"), "--video", str(base_video),
                     "--audio", str(work / "voice.mp3"), "--srt", str(work / "voice.srt"),
-                    "--out", str(work / "final.mp4")]
+                    "--out", str(work / "final.mp4"),
+                    "--style", (TASKS.get(new_id) or {}).get("style", "classic")]
         if audio_proj.get("tracks"):
             compose_cmd += ["--audio-tracks", json.dumps(audio_proj, ensure_ascii=False)]
         await _run(compose_cmd)
@@ -1173,7 +1188,8 @@ async def recompose(req: RecomposeReq):
             raise HTTPException(404, "no such task")
     new_id = "RE_" + time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
     TASKS[new_id] = {"id": new_id, "mode": "edit", "status": "queued", "progress": 0,
-                     "note": "", "created": time.time()}
+                     "note": "", "created": time.time(),
+                     "style": (TASKS.get(req.taskId) or {}).get("style", "classic")}
     asyncio.create_task(recompose_task(new_id, req))
     return {"task_id": new_id}
 
@@ -1223,6 +1239,47 @@ async def list_uploads():
     return items
 
 
+@app.get("/api/assets/bgm")
+async def bgm_library():
+    """内置 BGM 库(1.1): manifest 单源, price>0=高级曲用积分"""
+    mf = DATADIR / "uploads" / "bgm_manifest.json"
+    rows = []
+    if mf.exists():
+        try:
+            rows = json.loads(mf.read_text(encoding="utf-8"))
+        except Exception:
+            rows = []
+    return {"items": rows}
+
+
+class BgmUseReq(BaseModel):
+    src: str
+    work: str = ""
+
+
+@app.post("/api/assets/bgm/use")
+async def bgm_use(req: BgmUseReq, request: Request):
+    """高级曲首次挂轨扣费(price 积分); 免费曲直接放行. 余额不足=拒绝"""
+    mf = DATADIR / "uploads" / "bgm_manifest.json"
+    if not mf.exists():
+        raise HTTPException(404, "BGM 库未安装")
+    rows = json.loads(mf.read_text(encoding="utf-8"))
+    row = next((r for r in rows if r.get("src") == req.src), None)
+    if not row:
+        raise HTTPException(404, "曲目不存在")
+    price = int(row.get("price") or 0)
+    if price <= 0:
+        return {"ok": True, "charged": 0, "credits": None}
+    # 用户身份(积分属账户体系)
+    from users import _current_user, credits_of
+    u = _current_user(request)
+    if not u:
+        raise HTTPException(401, "高级曲目需先登录(顶栏「登录 / 注册」)")
+    if not credits_deduct(u["id"], price, "高级BGM:" + row.get("name", "?"), req.work or None):
+        raise HTTPException(402, "积分不足（需 " + str(price) + "，余额 " + str(credits_of(u["id"])) + "）——用兑换码入账")
+    return {"ok": True, "charged": price, "credits": credits_of(u["id"])}
+
+
 @app.delete("/api/uploads/{name}")
 async def del_upload(name: str):
     p = DATADIR / "uploads" / name
@@ -1243,6 +1300,12 @@ def _asset_kind(ext: str) -> str:
 
 
 from fastapi.staticfiles import StaticFiles
+
+# 用户系统 + 积分 + 一键发布(sau 引擎): 路由必须在静态挂载前注册
+from users import router as users_router, deduct as credits_deduct
+from publish import router as publish_router
+app.include_router(users_router)
+app.include_router(publish_router)
 
 # UI 静态资源: 开发=ROOT/ui/dist, 打包=ZHG_UI 指向 resources/ui
 _ui = Path(os.environ.get("ZHG_UI", str(ROOT / "ui" / "dist")))
