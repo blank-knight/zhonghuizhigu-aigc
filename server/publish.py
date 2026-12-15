@@ -7,12 +7,19 @@
 """
 import os, re, glob, time, uuid, threading, queue, subprocess, json
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 SAU_HOME = os.environ.get("SAU_HOME", os.path.expanduser("~/clawd/social-auto-upload"))
 SAU_BIN = os.environ.get("SAU_BIN", os.path.expanduser("~/.venvs/sau/bin/sau"))
 DATA_DIR = Path(os.environ.get("ZHG_DATA", str(Path(__file__).resolve().parent.parent / "dev-data")))
+# 发布文件域(终审判例: 任意路径→引擎可上传任意本地文件): 只放行 ZHG_ROOT 下
+# 的 outputs/ 与 uploads/ 及 ZHG_DATA 下的 outputs/; 测试可用 ZHG_ROOT 指临时目录
+_ROOT = Path(os.environ.get("ZHG_ROOT", str(Path(__file__).resolve().parent.parent)))
+FILE_ROOTS = [(_ROOT / "outputs").resolve(), (_ROOT / "uploads").resolve(),
+              (DATA_DIR / "outputs").resolve()]
+_VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
+_ACCOUNT_RE = re.compile(r"^[\w\u4e00-\u9fff-]{1,24}$")
 PUB_LOG = DATA_DIR / "publish_log.jsonl"
 
 PLATFORMS = {          # key=sau 子命令; label 中文
@@ -62,6 +69,18 @@ def _load_jobs():
                     PUB_JOBS[j["id"]] = j
             except Exception:
                 pass
+    # 重启恢复: daemon worker 随进程死, running/queued 任务不可能继续执行——
+    # 标记中断(不自动重发: 自动外发必须重新确认), 否则 UI 永远卡「发布中」
+    for j in PUB_JOBS.values():
+        if j.get("status") in ("queued", "running"):
+            j["status"] = "fail"
+            j["note"] = "服务重启中断，请重新提交"
+            j["finished"] = time.time()
+            for t in j.get("targets", []):
+                if t.get("status") in ("waiting", "running"):
+                    t["status"] = "fail"
+                    t["finished"] = time.time()
+            _save_job(j)
 
 
 _load_jobs()
@@ -174,6 +193,16 @@ def publish_login(req: LoginReq):
 
 @router.get("/login/{jid}")
 def publish_login_status(jid: str):
+    # 顺手收割(终审 Important): 用户扫码后关页面不再轮询→子进程成僵尸;
+    # 每次查询都 poll() 一次促回收, 并清扫完结超 30 分钟的登录任务
+    for k in list(LOGIN_JOBS):
+        pj = LOGIN_JOBS[k]
+        pr = pj.get("proc")
+        if pr is not None and pr.poll() is not None:      # 已退出: 确保收割
+            try: pr.wait(timeout=1)
+            except Exception: pass
+        if pr is not None and pr.poll() is not None and time.time() - pj.get("started", 0) > 1800:
+            LOGIN_JOBS.pop(k, None)
     j = LOGIN_JOBS.get(jid)
     if not j:
         raise HTTPException(404, "登录任务不存在或已过期")
@@ -193,17 +222,28 @@ def publish_check(req: LoginReq):
 
 
 @router.post("/submit")
-def publish_submit(req: SubmitReq):
+def publish_submit(req: SubmitReq, request: Request):
+    # 终审收紧: 外发动作要求登录(积分/账号归属用户体系)
+    from users import _current_user
+    if not _current_user(request):
+        raise HTTPException(401, "发布需先登录（顶栏「登录 / 注册」）")
     if req.intent not in ("hand", "auto"):
         raise HTTPException(400, "intent 只支持 hand(到点确认)/auto(自动发布); 存草稿引擎暂不支持")
     if not req.targets:
         raise HTTPException(400, "至少勾选一个平台")
-    if not os.path.isfile(req.file):
-        raise HTTPException(400, f"视频文件不存在: {req.file}")
+    # 文件域闸(终审 Critical): 仅 ZHG_ROOT/ZHG_DATA 下 outputs|uploads 的视频文件可发
+    p = Path(req.file)
+    if p.suffix.lower() not in _VIDEO_EXT or not p.is_file():
+        raise HTTPException(400, "视频文件不存在或非视频格式: " + req.file)
+    rp = p.resolve()
+    if not any(rp.is_relative_to(r) for r in FILE_ROOTS):
+        raise HTTPException(400, "仅支持发布作品目录(outputs)或素材目录(uploads)里的视频文件")
     for t in req.targets:
         spec = PLATFORMS.get(t.platform)
         if not spec:
             raise HTTPException(400, f"不支持的平台: {t.platform}")
+        if not _ACCOUNT_RE.match(t.account or ""):
+            raise HTTPException(400, "账号别名 1-24 位(字母/数字/中文/下划线/短横)")
         if not _cookie_path(t.platform, t.account).exists():
             raise HTTPException(400, f"{spec['label']}账号「{t.account}」未登录")
         if not t.title.strip():
@@ -232,11 +272,14 @@ def publish_submit(req: SubmitReq):
 
 @router.get("/jobs")
 def publish_jobs():
-    return {"jobs": sorted(PUB_JOBS.values(), key=lambda j: j["created"], reverse=True)[:50]}
+    return {"jobs": sorted(PUB_JOBS.copy().values(), key=lambda j: j["created"], reverse=True)[:50]}   # copy=并发插入下迭代快照
 
 
 @router.post("/jobs/{jid}/confirm")
-def publish_confirm(jid: str):
+def publish_confirm(jid: str, request: Request):
+    from users import _current_user
+    if not _current_user(request):
+        raise HTTPException(401, "确认发布需先登录（顶栏「登录 / 注册」）")
     j = PUB_JOBS.get(jid)
     if not j:
         raise HTTPException(404, "任务不存在")

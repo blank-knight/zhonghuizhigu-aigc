@@ -118,3 +118,20 @@ def test_db_selfheal_after_delete(client):
     r = _register(client)                   # 触碰任意走 _db() 的路径
     assert r.status_code == 200
     assert client.get("/api/auth/me").json()["ok"] is True
+
+
+def test_deduct_concurrent_no_overdraft(srv):
+    """Critical#2 回归锁: 并发扣费不可透支(单条条件 INSERT 原子)"""
+    import threading
+    import users
+    n = _name(); _mk = users._mk_user(n, "pass123")
+    users.grant(_mk, 90, "并发测试注资", None)   # 凑整: 注册礼10+90=100
+    ok_count = []
+    lock = threading.Lock()
+    def hammer():
+        r = users.deduct(_mk, 40, "并发扣", None)
+        with lock: ok_count.append(r)
+    ts = [threading.Thread(target=hammer) for _ in range(5)]   # 5×40=200 > 100
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert sum(ok_count) == 2                    # 恰好两笔成功(100/40)
+    assert users.credits_of(_mk) == 20           # 余额恒非负

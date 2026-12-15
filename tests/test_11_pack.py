@@ -101,3 +101,28 @@ def test_bgm_premium_charge_and_ledger(client, bgm_manifest):
 
 def test_bgm_unknown_track_404(client, bgm_manifest):
     assert client.post("/api/assets/bgm/use", json={"src": "/uploads/nope.mp3"}).status_code == 404
+
+
+def test_bgm_missing_file_404_before_charge(client, bgm_manifest, srv):
+    """Important#5: 文件缺失时扣费前拦截(扣分成功挂轨失败=不可接受)"""
+    n = "u" + uuid.uuid4().hex[:8]
+    client.post("/api/auth/register", json={"name": n, "password": "pass123"})
+    client.post("/api/auth/login", json={"name": n, "password": "pass123"})
+    # 删掉文件但保留 manifest 行
+    (srv.DATADIR / "uploads" / "bgm_ambient_pro.mp3").unlink()
+    r = client.post("/api/assets/bgm/use", json={"src": "/uploads/bgm_ambient_pro.mp3"})
+    assert r.status_code == 404
+    assert "缺失" in r.json()["detail"]
+    me = client.get("/api/auth/me").json()
+    assert me["credits"] == 10          # 没扣
+
+
+def test_uploads_delete_requires_login(client, bgm_manifest, srv):
+    """Important#6: 匿名删素材 → 401; 登录后 → 200"""
+    from fastapi.testclient import TestClient
+    with TestClient(srv.app) as anon:
+        assert anon.delete("/api/uploads/bgm_calm.mp3").status_code == 401
+    n = "u" + uuid.uuid4().hex[:8]
+    client.post("/api/auth/register", json={"name": n, "password": "pass123"})
+    assert client.delete("/api/uploads/bgm_calm.mp3").status_code == 200
+    assert not (srv.DATADIR / "uploads" / "bgm_calm.mp3").exists()

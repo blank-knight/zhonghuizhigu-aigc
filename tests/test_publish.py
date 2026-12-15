@@ -9,8 +9,10 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture(autouse=True)
-def _fresh_pub(srv):
-    """每例清态: stub cookies / 内存队列 / 回执日志(TestClient cookie+SAU cookie 都会串台)"""
+def _fresh_pub(srv, client):
+    """每例清态: stub cookies / 内存队列 / 回执日志(TestClient cookie+SAU cookie 都会串台);
+    并注册登录一个测试用户(submit/confirm 走鉴权闸)"""
+    import uuid
     import publish
     ck = Path(publish.SAU_HOME) / "cookies"
     if ck.exists():
@@ -18,6 +20,8 @@ def _fresh_pub(srv):
             p.unlink()
     publish.PUB_JOBS.clear()
     (publish.DATA_DIR / "publish_log.jsonl").unlink(missing_ok=True)
+    n = "pub" + uuid.uuid4().hex[:8]
+    client.post("/api/auth/register", json={"name": n, "password": "pass123"})
     yield
 
 
@@ -40,9 +44,12 @@ def _login_account(client, platform="douyin", account="主号"):
     raise AssertionError("登录任务未收敛: " + json.dumps(st, ensure_ascii=False))
 
 
-def _mk_video(tmp_path):
-    p = tmp_path / "final.mp4"
-    p.write_bytes(b"fake-mp4")              # submit 只校验文件存在, 不解码
+def _mk_video(srv, tmp_path=None):
+    """作品文件必须落在文件域内(ZHG_ROOT/outputs), 终审 Critical 回归锁"""
+    d = Path(srv.OUTDIR)
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "final.mp4"
+    p.write_bytes(b"fake-mp4")              # submit 只校验存在+域+后缀, 不解码
     return str(p)
 
 
@@ -83,25 +90,25 @@ def _target(**kw):
     return base
 
 
-def test_submit_rejects_no_login(client, tmp_path):
-    f = _mk_video(tmp_path)
+def test_submit_rejects_no_login(client, srv, tmp_path):
+    f = _mk_video(srv)
     r = client.post("/api/publish/submit",
                     json={"work": "w", "file": f, "intent": "hand", "targets": [_target()]})
     assert r.status_code == 400
     assert "未登录" in r.json()["detail"]
 
 
-def test_submit_rejects_draft_intent(client, tmp_path):
-    f = _mk_video(tmp_path)
+def test_submit_rejects_draft_intent(client, srv, tmp_path):
+    f = _mk_video(srv)
     r = client.post("/api/publish/submit",
                     json={"work": "w", "file": f, "intent": "draft", "targets": [_target()]})
     assert r.status_code == 400
     assert "草稿" in r.json()["detail"]
 
 
-def test_submit_rejects_title_over_limit(client, tmp_path):
+def test_submit_rejects_title_over_limit(client, srv, tmp_path):
     _login_account(client)
-    f = _mk_video(tmp_path)
+    f = _mk_video(srv)
     r = client.post("/api/publish/submit",
                     json={"work": "w", "file": f, "intent": "hand",
                           "targets": [_target(title="超" * 31)]})
@@ -120,9 +127,9 @@ def test_submit_rejects_missing_file(client):
 
 # ---- 到点确认 + 队列执行 + 回执 ----
 
-def test_hand_flow_confirm_then_receipt(client, tmp_path):
+def test_hand_flow_confirm_then_receipt(client, srv, tmp_path):
     _login_account(client)
-    f = _mk_video(tmp_path)
+    f = _mk_video(srv)
     r = client.post("/api/publish/submit",
                     json={"work": "w", "file": f, "intent": "hand", "targets": [_target()]})
     assert r.status_code == 200
@@ -155,3 +162,49 @@ def test_hand_flow_confirm_then_receipt(client, tmp_path):
     assert log.exists()
     rows = [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines() if l.strip()]
     assert any(row["id"] == jid and row["status"] == "done" for row in rows)
+
+
+# ---- 终审 findings 回归锁 ----
+
+def test_submit_file_domain_blocks_outside_paths(client, srv, tmp_path):
+    """Critical#1: 任意本地文件(如 /etc/passwd 或域外存在的 mp4)不可提交"""
+    _login_account(client)
+    # ① 不存在路径
+    r = client.post("/api/publish/submit",
+                    json={"work": "w", "file": "/etc/passwd", "intent": "hand", "targets": [_target()]})
+    assert r.status_code == 400
+    # ② 存在但在域外(tmp_path 是 pytest 目录, 不在 FILE_ROOTS)
+    outside = tmp_path / "steal.mp4"
+    outside.write_bytes(b"x")
+    r = client.post("/api/publish/submit",
+                    json={"work": "w", "file": str(outside), "intent": "hand", "targets": [_target()]})
+    assert r.status_code == 400
+    assert "outputs" in r.json()["detail"]
+
+
+def test_submit_and_confirm_require_login(srv, tmp_path):
+    """发布动作鉴权: 匿名 submit/confirm → 401"""
+    from fastapi.testclient import TestClient
+    with TestClient(srv.app) as anon:
+        f = _mk_video(srv)
+        r = anon.post("/api/publish/submit",
+                      json={"work": "w", "file": f, "intent": "hand", "targets": [_target()]})
+        assert r.status_code == 401
+        r = anon.post("/api/publish/jobs/whatever/confirm")
+        assert r.status_code == 401
+
+
+def test_restart_recovery_marks_interrupted(client, srv):
+    """Important: publish_log 里 running/queued 任务在模块重载后必须标中断, 不能永远 running"""
+    import publish
+    j = {"id": "pub_restart_test", "work": "w", "file": "x.mp4", "intent": "hand",
+         "status": "running", "created": time.time(), "finished": None,
+         "targets": [{"platform": "douyin", "account": "主号", "title": "t", "desc": "", "tags": "",
+                      "tid": None, "schedule": None, "status": "running", "rc": None,
+                      "output": None, "finished": None}]}
+    with open(publish.PUB_LOG, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(j, ensure_ascii=False) + "\n")
+    publish._load_jobs()          # 模拟重启路径: 重新载入+恢复
+    got = publish.PUB_JOBS["pub_restart_test"]
+    assert got["status"] == "fail" and "重启中断" in got.get("note", "")
+    assert got["targets"][0]["status"] == "fail"

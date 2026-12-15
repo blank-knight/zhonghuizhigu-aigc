@@ -88,9 +88,12 @@ async def list_styles():
     except Exception:
         return {"styles": [{"id": "classic", "label": "经典"}]}
 
-# 声浪改造 #1: 开发期跨源访问(前端跑在 8890,内核 8900)
+# 声浪改造 #1: 开发期跨源访问(前端跑在 8890,内核 8900)——
+# 终审收紧: 域白名单走 env(默认本机 8890 开发源), 禁 "*" + 零鉴权组合放大任意文件发布面
 from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+_CORS = [o for o in os.environ.get("ZHG_CORS_ORIGINS",
+          "http://localhost:8890,http://127.0.0.1:8890").split(",") if o]
+app.add_middleware(CORSMiddleware, allow_origins=_CORS, allow_methods=["*"], allow_headers=["*"])
 
 
 APP_NAME = "shenglang"
@@ -1267,6 +1270,11 @@ async def bgm_use(req: BgmUseReq, request: Request):
     row = next((r for r in rows if r.get("src") == req.src), None)
     if not row:
         raise HTTPException(404, "曲目不存在")
+    # 文件存在性前置(终审 Important: 扣分成功挂轨失败): src 只认 /uploads/ 相对名
+    if not req.src.startswith("/uploads/") or ".." in req.src:
+        raise HTTPException(400, "曲目 src 非法")
+    if not (DATADIR / "uploads" / req.src[len("/uploads/"):]).is_file():
+        raise HTTPException(404, "曲目文件缺失，请联系管理员重装 BGM 库")
     price = int(row.get("price") or 0)
     if price <= 0:
         return {"ok": True, "charged": 0, "credits": None}
@@ -1281,7 +1289,11 @@ async def bgm_use(req: BgmUseReq, request: Request):
 
 
 @app.delete("/api/uploads/{name}")
-async def del_upload(name: str):
+async def del_upload(name: str, request: Request):
+    # 终审 Important: 原零鉴权+CORS*=任意网页可删 manifest 等素材——删除操作要求登录
+    from users import _current_user
+    if not _current_user(request):
+        raise HTTPException(401, "删除素材需先登录（顶栏「登录 / 注册」）")
     p = DATADIR / "uploads" / name
     if not re.match(r"^[\w.-]+$", name) or not p.is_file():
         raise HTTPException(404, "素材不存在")

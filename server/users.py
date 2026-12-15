@@ -95,16 +95,17 @@ def credits_of(uid: int) -> int:
 
 
 def deduct(uid: int, amount: int, reason: str, ref: str | None = None) -> bool:
-    """扣费: 余额不足拒绝(原子), 足够则入账负流水"""
+    """原子扣费(终审 Critical: 先读后写在并发下双扣透支)——单条条件 INSERT:
+    余额(ledger 求和)足够才落负流水, rowcount=0=不足。SQLite 写串行化保证原子。"""
     if amount <= 0:
         raise ValueError("amount 必须为正")
     with _db() as c:
-        bal = c.execute("SELECT COALESCE(SUM(delta),0) FROM ledger WHERE user_id = ?", (uid,)).fetchone()[0]
-        if bal < amount:
-            return False
-        c.execute("INSERT INTO ledger(user_id, delta, reason, ref, created) VALUES(?,?,?,?,?)",
-                  (uid, -amount, reason, ref, time.time()))
-    return True
+        cur = c.execute(
+            """INSERT INTO ledger(user_id, delta, reason, ref, created)
+               SELECT ?, ?, ?, ?, ?
+               WHERE (SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE user_id = ?) >= ?""",
+            (uid, -amount, reason, ref, time.time(), uid, amount))
+        return cur.rowcount == 1
 
 
 def grant(uid: int, amount: int, reason: str, ref: str | None = None):
