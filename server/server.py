@@ -986,21 +986,30 @@ async def chat(req: ChatReq):
 import shutil
 
 AGENT_SPECS = {
-    "claude": {"label": "Claude Code", "bins": ["claude"], "extra": ["~/.claude/local/claude"]},
-    "codex":  {"label": "Codex",       "bins": ["codex"],  "extra": []},
-    "gemini": {"label": "Gemini CLI",  "bins": ["gemini"], "extra": ["~/.gemini/bin/gemini"]},
-    "aider":  {"label": "Aider",       "bins": ["aider"],  "extra": []},
-    "goose":  {"label": "Goose",       "bins": ["goose"],  "extra": []},
-    "hermes": {"label": "Hermes",      "bins": ["hermes"], "extra": []},
+    "claude": {"label": "Claude Code", "bins": ["claude"], "extra": ["~/.claude/local/claude"],
+               "win": ["~/.claude/local/claude.exe", "~/AppData/Roaming/npm/claude.cmd", "~/AppData/Roaming/npm/claude.exe"]},
+    "codex":  {"label": "Codex",       "bins": ["codex"],  "extra": [],
+               "win": ["~/AppData/Roaming/npm/codex.cmd", "~/.codex/bin/codex.exe"]},
+    "cursor": {"label": "Cursor",      "bins": ["cursor-agent"], "extra": [],
+               "win": ["~/AppData/Roaming/npm/cursor-agent.cmd", "~/.cursor/bin/cursor-agent.exe"]},
+    "gemini": {"label": "Gemini CLI",  "bins": ["gemini"], "extra": ["~/.gemini/bin/gemini"],
+               "win": ["~/.gemini/bin/gemini.exe", "~/AppData/Roaming/npm/gemini.cmd"]},
+    "aider":  {"label": "Aider",       "bins": ["aider"],  "extra": [],
+               "win": ["~/AppData/Roaming/Python/Scripts/aider.exe", "~/.local/bin/aider.exe"]},
+    "goose":  {"label": "Goose",       "bins": ["goose"],  "extra": [],
+               "win": ["~/AppData/Local/Programs/goose/bin/goose.exe", "~/.goose/bin/goose.exe"]},
+    "hermes": {"label": "Hermes",      "bins": ["hermes"], "extra": [],
+               "win": ["~/AppData/Roaming/Python/Scripts/hermes.exe", "~/.local/bin/hermes.exe"]},
 }
+# WorkBuddy 不入册: 腾讯云开放平台模式(OAuth2.1 开发者应用+ACP 通道), 无本地 CLI 可探测——按"接不了不亮"拍板不画空头支票
 
 def _agent_bin(spec):
-    """可执行命令探测: PATH + 已知安装路径"""
+    """可执行命令探测: PATH + 已知安装路径( unix/win 两套路径都试, 不存在即跳过, 跨平台无害 )"""
     for c in spec.get("bins", []):
         p = shutil.which(c)
         if p:
             return p
-    for e in spec.get("extra", []):
+    for e in spec.get("extra", []) + spec.get("win", []):
         p = os.path.expanduser(e)
         if os.path.isfile(p) and os.access(p, os.X_OK):
             return p
@@ -1021,6 +1030,8 @@ def _run_cli_agent(aid, binp, prompt, timeout=90):
         cmd = [binp, "exec", "--skip-git-repo-check", prompt]
     elif aid == "gemini":
         cmd = [binp, "-p", prompt]
+    elif aid == "cursor":
+        cmd = [binp, "-p", prompt]   # cursor-agent 非交互单发(官方 CLI; 部分版本 -p 不自退由 timeout 兜底)
     elif aid == "aider":
         cmd = [binp, "--message", prompt, "--yes", "--no-auto-commits"]
     elif aid == "goose":
