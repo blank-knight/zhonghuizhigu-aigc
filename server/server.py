@@ -77,16 +77,20 @@ class GenReq(BaseModel):
 app = FastAPI(title="zhg-aigc demo")
 
 
+_STYLES_CACHE = [{"id": "classic", "label": "经典"}]   # 缺省兜底, 启动时单次装载
+try:
+    if str(PIPE) not in sys.path:
+        sys.path.insert(0, str(PIPE))
+    import compose  # pyright: ignore[reportMissingImports]
+    _STYLES_CACHE = [{"id": k, "label": v["label"]} for k, v in compose.STYLES.items()]
+except Exception:
+    pass
+
+
 @app.get("/api/styles")
 async def list_styles():
-    """字幕样式清单(单源=compose.STYLES, 前端下拉用)"""
-    try:
-        if str(PIPE) not in sys.path:
-            sys.path.insert(0, str(PIPE))
-        import compose  # pyright: ignore[reportMissingImports]
-        return {"styles": [{"id": k, "label": v["label"]} for k, v in compose.STYLES.items()]}
-    except Exception:
-        return {"styles": [{"id": "classic", "label": "经典"}]}
+    """字幕样式清单(单源=compose.STYLES, 前端下拉用)——启动时装载缓存, 修懒 import 偶发 fallback"""
+    return {"styles": _STYLES_CACHE}
 
 # 声浪改造 #1: 开发期跨源访问(前端跑在 8890,内核 8900)——
 # 终审收紧: 域白名单走 env(默认本机 8890 开发源), 禁 "*" + 零鉴权组合放大任意文件发布面
@@ -1279,11 +1283,13 @@ async def bgm_use(req: BgmUseReq, request: Request):
     if price <= 0:
         return {"ok": True, "charged": 0, "credits": None}
     # 用户身份(积分属账户体系)
-    from users import _current_user, credits_of
+    from users import _current_user, credits_of, owns
     u = _current_user(request)
     if not u:
         raise HTTPException(401, "高级曲目需先登录(顶栏「登录 / 注册」)")
-    if not credits_deduct(u["id"], price, "高级BGM:" + row.get("name", "?"), req.work or None):
+    if owns(u["id"], req.src):                      # 服务端买断去重: 同用户已解锁不重复扣(跨设备也免)
+        return {"ok": True, "charged": 0, "credits": credits_of(u["id"])}
+    if not credits_deduct(u["id"], price, "高级BGM:" + row.get("name", "?"), req.src):
         raise HTTPException(402, "积分不足（需 " + str(price) + "，余额 " + str(credits_of(u["id"])) + "）——用兑换码入账")
     return {"ok": True, "charged": price, "credits": credits_of(u["id"])}
 

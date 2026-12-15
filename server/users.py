@@ -108,6 +108,14 @@ def deduct(uid: int, amount: int, reason: str, ref: str | None = None) -> bool:
         return cur.rowcount == 1
 
 
+def owns(uid: int, ref: str) -> bool:
+    """是否已解锁某自资资产(高级曲买断判定): 流水里存在该 ref 的负扣费行"""
+    with _db() as c:
+        r = c.execute("SELECT 1 FROM ledger WHERE user_id = ? AND ref = ? AND delta < 0 LIMIT 1",
+                      (uid, ref)).fetchone()
+    return r is not None
+
+
 def grant(uid: int, amount: int, reason: str, ref: str | None = None):
     with _db() as c:
         c.execute("INSERT INTO ledger(user_id, delta, reason, ref, created) VALUES(?,?,?,?,?)",
